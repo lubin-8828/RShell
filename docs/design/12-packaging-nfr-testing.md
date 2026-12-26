@@ -179,7 +179,7 @@
 
 ### 12.5.3 升级与降级
 
-- 升级保留 `%LOCALAPPDATA%\RShell` 与全部用户配置/密钥/日志；升级会终止全部会话（升级前界面提示确认）。安装器调用随包分发的 `rshell.exe daemon stop`（内部经命名管道发 `daemon.shutdown`）并等待最多 5s，超时后终止 GUI/daemon 进程；GUI 随 daemon 退出关闭，避免文件占用。
+- 升级保留 `%LOCALAPPDATA%\RShell` 与全部用户配置/密钥/日志；升级会终止全部会话（升级前界面提示确认）。安装器调用随包分发的 `rshell.exe daemon stop`（内部经命名管道发 `daemon.shutdown`）并等待最多 5s，超时后终止 GUI/daemon 进程；GUI 随 daemon 退出关闭，避免文件占用。对未运行的 GUI/daemon，`taskkill` 预期“找不到进程”属于正常情况，安装器/卸载器使用静默 `nsExec::Exec` 丢弃输出，不向安装日志写入错误提示，也不影响安装结果。
 - 数据库迁移：daemon 启动时按 `PRAGMA user_version` 执行前向迁移；迁移前自动备份 `config.db` 为 `config.db.bak-<oldver>-<timestamp>`（保留最近 3 份）；迁移失败则回滚备份并拒绝启动，返回 `CONFIG_ERROR` 并提示查看日志，不带着半迁移状态运行。
 - 降级不受支持：旧版 daemon 拒绝打开更高 `user_version` 的数据库并提示升级；安装器允许重装旧版但保留数据前需用户确认（建议先备份）。协议版本以管道名 `-v1` 与 `hello` 协商；不兼容时返回 `PROTOCOL_ERROR`/`UNSUPPORTED` 并提示升级两端。
 - 升级完成后重启 daemon（自启或 CLI 按需拉起）；GUI 重新启动由安装器“完成”页选项或用户手动启动。

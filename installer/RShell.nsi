@@ -59,8 +59,11 @@ Function StopRShellProcesses
   nsExec::ExecToLog '"$INSTDIR\rshell.exe" daemon stop'
   Sleep 3000
   skip_stop:
-  nsExec::ExecToLog 'taskkill /IM rshell-gui.exe /F'
-  nsExec::ExecToLog 'taskkill /IM rshelld.exe /F'
+  ; Processes may already be stopped; silence "not found" output instead of logging it.
+  nsExec::Exec 'taskkill /IM rshell-gui.exe /F'
+  Pop $0
+  nsExec::Exec 'taskkill /IM rshelld.exe /F'
+  Pop $0
   Sleep 500
 FunctionEnd
 
@@ -226,12 +229,15 @@ Section "Uninstall"
 SectionEnd
 
 Function un.StopAndRemove
-  nsExec::ExecToLog 'taskkill /IM rshell-gui.exe /F'
+  ; Processes may already be stopped; silence "not found" output instead of logging it.
+  nsExec::Exec 'taskkill /IM rshell-gui.exe /F'
+  Pop $0
   IfFileExists "$INSTDIR\rshell.exe" 0 skip_udaemon
   nsExec::ExecToLog '"$INSTDIR\rshell.exe" daemon stop'
   Sleep 2500
   skip_udaemon:
-  nsExec::ExecToLog 'taskkill /IM rshelld.exe /F'
+  nsExec::Exec 'taskkill /IM rshelld.exe /F'
+  Pop $0
   Sleep 500
 
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "RShellDaemon"
