@@ -1,0 +1,12 @@
+[package]
+name = "rshell-terminal"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+alacritty_terminal.workspace = true
+encoding_rs.workspace = true
+regex.workspace = true
+rshell-types.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "rshell-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rshell"
+path = "src/main.rs"
+
+[dependencies]
+rshell-types.workspace = true
+rshell-proto.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+clap.workspace = true
+uuid.workspace = true
+base64.workspace = true
+zeroize.workspace = true
+chrono.workspace = true
+windows-sys.workspace = true

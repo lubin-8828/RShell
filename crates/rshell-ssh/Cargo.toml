@@ -1,0 +1,18 @@
+[package]
+name = "rshell-ssh"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+russh.workspace = true
+ssh-key.workspace = true
+encoding_rs.workspace = true
+sha2.workspace = true
+base64.workspace = true
+rshell-types.workspace = true
+rshell-config.workspace = true

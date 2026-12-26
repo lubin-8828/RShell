@@ -1,0 +1,12 @@
+{
+  "identifier": "default",
+  "description": "RShell 主窗口与观察窗口默认能力",
+  "windows": [
+    "observer",
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "clipboard-manager:allow-write-text"
+  ]
+}

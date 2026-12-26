@@ -1,0 +1,58 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/rshell-types",
+  "crates/rshell-proto",
+  "crates/rshell-terminal",
+  "crates/rshell-ssh",
+  "crates/rshell-config",
+  "crates/rshell-secrets",
+  "crates/rshell-core",
+  "crates/rshell-daemon",
+  "crates/rshell-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+rshell-types = { path = "crates/rshell-types" }
+rshell-proto = { path = "crates/rshell-proto" }
+rshell-terminal = { path = "crates/rshell-terminal" }
+rshell-ssh = { path = "crates/rshell-ssh" }
+rshell-config = { path = "crates/rshell-config" }
+rshell-secrets = { path = "crates/rshell-secrets" }
+rshell-core = { path = "crates/rshell-core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+anyhow = "1.0"
+tokio = { version = "1.52", features = ["full"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+uuid = { version = "1.23", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.6", features = ["derive"] }
+regex = "1.12"
+rand = "0.8"
+base64 = "0.22"
+sha2 = "0.10"
+encoding_rs = "0.8"
+zeroize = { version = "1.8", features = ["derive"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+alacritty_terminal = "0.26"
+portable-pty = "0.9"
+russh-sftp = "4.0"
+argon2 = "0.5"
+zmodem2 = "0.8"
+russh = { version = "0.67", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+ssh-key = { version = "0.7", features = ["ed25519", "rsa", "ecdsa", "encryption", "ppk", "getrandom"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Security", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_Security_Authorization", "Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_Security_Credentials"] }
+futures = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 2
+strip = true

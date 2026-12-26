@@ -1,0 +1,9 @@
+[package]
+name = "rshell-secrets"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rshell-types.workspace = true
+windows-sys.workspace = true
+zeroize.workspace = true

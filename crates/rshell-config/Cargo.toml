@@ -1,0 +1,15 @@
+[package]
+name = "rshell-config"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rshell-types.workspace = true
+rshell-proto.workspace = true
+tokio.workspace = true

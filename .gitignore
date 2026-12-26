@@ -1,0 +1,31 @@
+# Rust / Cargo build outputs
+/target/
+/apps/gui/src-tauri/target/
+
+# Frontend dependencies and build output
+/apps/gui/node_modules/
+/apps/gui/dist/
+
+# Tauri generated schemas
+/apps/gui/src-tauri/gen/
+
+# Packaged release artifacts
+/dist/
+
+# Runtime data / logs / local configuration
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.token
+.env
+.env.*
+.rshell/
+
+# Editor / OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

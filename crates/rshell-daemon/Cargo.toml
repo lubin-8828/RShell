@@ -1,0 +1,26 @@
+[package]
+name = "rshell-daemon"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rshelld"
+path = "src/main.rs"
+
+[dependencies]
+rshell-types.workspace = true
+rshell-proto.workspace = true
+rshell-core.workspace = true
+rshell-config.workspace = true
+rshell-terminal.workspace = true
+rshell-ssh.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+windows-sys.workspace = true
