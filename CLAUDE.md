@@ -10,7 +10,7 @@ RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标�
 
 本项目已按规则 4 树状拆分，根文档保持全局约定与导航索引，模块级详细设计（按功能粒度）位于 `docs/design/`：
 
-- 需求基线：`docs/REQUIREMENTS.md`（82 条需求，v1.6）
+- 需求基线：`docs/REQUIREMENTS.md`（82 条需求，v1.7）
 - 追踪矩阵：`docs/design/00-requirements-traceability.md`（82 条需求 ↔ 设计章节 ↔ 测试）
 - 架构与后台服务：`docs/design/01-architecture-and-daemon.md`
 - IPC 协议、角色与安全：`docs/design/02-ipc-protocol-and-security.md`

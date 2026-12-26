@@ -38,8 +38,9 @@ rshell-gui (Tauri 2, 每窗口独立进程，单 WebviewWindow)
 
 ### 8.1.2 多进程窗口模型
 
-- 每个 GUI 窗口由独立 `rshell-gui.exe` 进程承载、每进程单 WebviewWindow、独占一条 daemon 连接（不再依赖 Tauri single-instance 插件做窗口复用）：主窗口以固定 label `main` 创建，标题 `RShell`，`window_id` 为 `win-<pid>-<nanos>`，握手 `client="gui"`；观察窗口由独立进程 `rshell-gui.exe --observer` 启动，窗口标题 `RShell 观察窗口`，`window_id="observer"`，握手 `client="observer"`，默认全屏、不创建托盘、不拥有用户会话（见 06 文档）。主窗口已运行（可见/最小化/隐藏到托盘）且观察窗口未打开时，daemon 仍拉起独立观察窗口进程。
-- 首个主窗口（不带 `--new-window`/`--attach-session` 参数，`primary=true`）创建系统托盘；后续 `--new-window` 主窗口 `primary=false`，不创建托盘。`--attach-session <session_id>` 用于“分离到新窗口”。
+- 每个 GUI 窗口由独立 `rshell-gui.exe` 进程承载、每进程单 WebviewWindow、独占一条 daemon 连接（正常 primary 启动通过 `tauri-plugin-single-instance` 复用已有主窗口；`--new-window`/`--attach-session`/`--observer` 不参与该单实例锁，保持独立进程）：主窗口以固定 label `main` 创建，标题 `RShell`，`window_id` 为 `win-<pid>-<nanos>`，握手 `client="gui"`；观察窗口由独立进程 `rshell-gui.exe --observer` 启动，窗口标题 `RShell 观察窗口`，`window_id="observer"`，握手 `client="observer"`，默认全屏、不创建托盘、不拥有用户会话（见 06 文档）。主窗口已运行（可见/最小化/隐藏到托盘）且观察窗口未打开时，daemon 仍拉起独立观察窗口进程。
+- 首个主窗口（不带 `--new-window`/`--attach-session`/`--observer` 参数，`primary=true`）创建系统托盘；后续 `--new-window` 主窗口 `primary=false`，不创建托盘。`--attach-session <session_id>` 用于“分离到新窗口”。
+- **正常启动单实例复用**：正常启动（`primary=true`）在任何其他插件之前注册 `tauri-plugin-single-instance`。当已有 primary 进程（窗口可见、最小化或已隐藏到托盘）时，新进程的启动参数转交给已有进程并调用 `show_main_window` 还原/显示/聚焦已有主窗口，随后新进程在进入 Tauri app setup 前退出：不连接 daemon、不创建窗口与托盘图标、不自动创建默认 PowerShell 会话，因此不会出现第二个托盘图标或 `ALREADY_EXISTS: 会话名已存在：PowerShell`。`--new-window`/`--attach-session`/`--observer` 不注册也不触发该单实例锁，仍可启动独立进程；崩溃后被结束的 primary 进程会随其互斥体释放而消失，下次正常启动重新成为 primary。
 - 每个主窗口拥有独立 React 根、独立标签/布局状态；会话树与设置通过 daemon 配置保持一致，跨窗口变更以 daemon 广播事件（`config.changed`、见 8.9）刷新。
 - 主窗口加载后调用 `ui.window_opened { window_id }` 登记自身并接收该窗口所属的用户会话；窗口真正关闭时调用 `ui.window_closed { window_id }`，daemon 关闭该窗口拥有的所有用户会话（Agent 会话不受影响；见 8.8 与 02 第 2.6 节）。观察窗口握手后调用 `ui.observer_opened` 登记，不登记用户窗口、不拥有用户会话。
 
@@ -232,7 +233,7 @@ interface TabModel {
 
 ### 8.4.2 多窗口与标签迁移
 
-- 窗口模型：每个主窗口运行独立的 `rshell-gui.exe` 进程并独占一条 daemon GUI 连接（`client_kind="gui"`）。首个主窗口（无 `--new-window`/`--attach-session` 参数启动，`primary=true`）负责创建系统托盘；`--new-window` 启动的附加主窗口 `primary=false`，不创建托盘。每个窗口在加载后发送 `ui.window_opened { window_id }` 登记自身，daemon 返回该连接拥有的用户会话列表；窗口持有的会话以 `owner_conn_id`（所属 GUI 连接）+ `window_id` 记录归属。
+- 窗口模型：每个主窗口运行独立的 `rshell-gui.exe` 进程并独占一条 daemon GUI 连接（`client_kind="gui"`）。首个主窗口（无 `--new-window`/`--attach-session`/`--observer` 参数启动，`primary=true`）负责创建系统托盘并在重复正常启动时复用已有主窗口；`--new-window` 启动的附加主窗口 `primary=false`，不创建托盘且不参与单实例复用。每个窗口在加载后发送 `ui.window_opened { window_id }` 登记自身，daemon 返回该连接拥有的用户会话列表；窗口持有的会话以 `owner_conn_id`（所属 GUI 连接）+ `window_id` 记录归属。
 - 新建主窗口（菜单 文件 > 新建窗口 / 工具栏“新窗口”）：前端调用 Tauri command `open_new_main_window`，以 `--new-window` 启动新的 `rshell-gui.exe` 进程，新窗口为空白欢迎页。
 - **分离到新窗口**（把已有标签移入新主窗口）：
   1. 原窗口前端调用 Tauri command `detach_session_window(session_id)`，Rust 以 `--attach-session <session_id>` 启动新的 `rshell-gui.exe` 进程；原窗口不立即移除标签，也不 kill 会话。
@@ -323,7 +324,7 @@ interface TabModel {
   - 启动时若所选 Shell 不存在/WSL 未安装，返回 `LOCAL_SHELL_UNAVAILABLE`，在标签错误面板清晰提示缺失组件与安装建议（不崩溃）。
 - 启动本地会话流程：前端调用 `session.create { kind:"local", local: {shell,wslDistro,cwd}, initialCols/rows, appearance/profile }`；daemon 以 ConPTY 启动（07 文档 7.8），成功后标签显示终端；与 SSH 用户会话共用 TerminalView、搜索、外观、清屏、粘贴保护、日志（用户本地会话按 TOOL-08 配置写日志，Agent 本地会话永不写日志）、标签与托盘退出关闭语义。本地会话无认证模态/主机密钥/SFTP（09 文档：SFTP 入口禁用）；会话属性对话框对应字段按本地类型启用（连接页显示本地配置，终端/外观/日志/高级可用，认证项置灰说明不适用）。
 - 起始目录校验：不存在/无权限时设备/dialog 前端提示；daemon 启动失败返回清晰错误；WSL 启动失败（发行版不存在）展示 wsl stderr 摘要（脱敏、长度截断）。
-- **启动默认 PowerShell**（GUI-05）：用户正常启动软件主窗口（`startup.mode === "main"` 且 `primary === true`）时，在完成 `ui.window_opened` 并处理 `owned_sessions`/`attach_session` 之后，若没有任何恢复/待接入的已有会话标签（`owned_sessions` 为空且无 `attach_session`），前端自动调用 `session.create { kind:"local", local:{shell:"powershell"}, cols:120, rows:30 }` 打开一个 PowerShell 本地终端标签并聚焦；默认起始目录沿用本地终端设置的默认目录（缺省 `%USERPROFILE%`）。已有归属会话恢复或 `--attach-session` 附加标签时不自动创建 PowerShell；观察窗口（`mode:"observer"`）与 `--new-window` 附加主窗口（`primary=false`）保持空白欢迎页，不自动创建；开发模式 StrictMode 下需用启动标记/幂等判断防重复创建。PowerShell 不可用时该标签进入错误面板并显示 `LOCAL_SHELL_UNAVAILABLE` 与安装建议，不阻塞软件启动；daemon 断线重连不重复触发自动创建。
+- **启动默认 PowerShell**（GUI-05）：用户正常启动软件主窗口（`startup.mode === "main"` 且 `primary === true`）时，在完成 `ui.window_opened` 并处理 `owned_sessions`/`attach_session` 之后，若没有任何恢复/待接入的已有会话标签（`owned_sessions` 为空且无 `attach_session`），前端自动调用 `session.create { kind:"local", local:{shell:"powershell"}, cols:120, rows:30 }` 打开一个 PowerShell 本地终端标签并聚焦；重复正常启动在 Rust 单实例插件处复用已有主窗口并在进入前端初始化前退出，不会再次创建默认 PowerShell；默认起始目录沿用本地终端设置的默认目录（缺省 `%USERPROFILE%`）。已有归属会话恢复或 `--attach-session` 附加标签时不自动创建 PowerShell；观察窗口（`mode:"observer"`）与 `--new-window` 附加主窗口（`primary=false`）保持空白欢迎页，不自动创建；开发模式 StrictMode 下需用启动标记/幂等判断防重复创建。PowerShell 不可用时该标签进入错误面板并显示 `LOCAL_SHELL_UNAVAILABLE` 与安装建议，不阻塞软件启动；daemon 断线重连不重复触发自动创建。
 
 ---
 
@@ -359,9 +360,10 @@ interface TabModel {
   - **新建会话**：打开主窗口并弹出快速连接/新建会话入口（聚焦快速连接输入框；无主窗口则先创建）。
   - **退出**：真正退出当前主窗口进程（见 8.8.2）。
 - 托盘图标左键单击/双击：显示并聚焦主窗口；tooltip 显示“RShell”。
+- **重复正常启动**：主窗口已运行（包括隐藏到托盘/最小化）时再次双击启动 RShell，由 Rust `tauri-plugin-single-instance` 在第一个 primary 进程中触发 `show_main_window` 还原、显示并聚焦已有主窗口，第二个进程在 app setup 前退出；托盘图标始终只由 primary 创建且不会新增第二个，前端不会再次初始化或自动创建 PowerShell。
 - 最小化到托盘：设置项 `ui.close_to_tray`（默认 **true**），仅对 `primary=true` 的首个主窗口生效。
   - 点击主窗口关闭按钮（X）或菜单“文件 > 关闭窗口”：若 `primary=true` 且 `ui.close_to_tray=true`，调用 `hide_main_window` 隐藏窗口到托盘（不发 `ui.window_closed`，不关闭其用户会话，连接/订阅保持）；若当前是 observer 窗口，按 06 文档进入抑制并持久化；若 `ui.close_to_tray=false`（包括 `primary=false` 的附加主窗口），弹出退出确认：“退出将关闭本窗口创建的用户会话；由 Agent 创建的会话不受影响”，确认后执行 8.8.2 对本窗口的清理（发 `ui.window_closed { window_id }` 销毁本连接拥有的用户会话并退出进程），取消则保持窗口。
-  - 菜单“文件 > 退出”与托盘“退出”始终执行 8.8.2 的真正退出流程，不隐藏到托盘。设置页可切换该选项并说明行为；Agent 会话永不受窗口关闭影响。
+  - 菜单“文件 > 退出”与托盘“退出”始终执行 8.8.2 的真正退出流程，不隐藏到托盘：前端区分关闭请求 `handleWindowClose`（可隐藏到托盘）与退出请求 `requestExit`（确认后调用 `close_window` 销毁托盘/窗口并退出进程）；托盘“退出”先唤出主窗口再触发退出确认，设置页可切换 `close_to_tray` 并说明行为；Agent 会话永不受窗口关闭影响。
 
 ### 8.8.2 真正退出与观察窗口
 
@@ -439,9 +441,9 @@ CREATE TABLE settings (
 | GUI-10 | 8.4.4 跨窗口拖拽会话与拖出桌面：自定义 400ms 长按 Pointer 拖拽（默认箭头光标、页签幽灵与落点提示）、同窗口重排与四边分屏、跨窗口 `ui.window_locate`/`ui.drag_hover`/`ui.drag_drop`/`ui.drag_over` 协调、`session_move_window` 迁移、拖出桌面 `--attach-session --bounds` 新建窗口、唯一页签自动关闭来源、daemon 会话名保持；02 §2.4.3/§2.6 协议与权限 |
 | GUI-11 | 8.4.5 非活动页签后台输出徽标：仅非活跃标签收到 `term.output` 显示淡蓝色小感叹号（共享标签栏与分屏标题条），活跃标签不显示，切换活跃立即清除，纯前端运行态 |
 | GUI-04 | 8.5 输入/滚动/选中自动复制与右键自动粘贴（07）、无工具栏复制/粘贴按钮、resize（07 文档 7.6）、断开/重连、密码/口令/键盘交互/主机密钥模态、连接失败错误面板与建议 |
-| GUI-05 | 8.6 本地终端配置（PowerShell/cmd/WSL 发行版/起始目录）、菜单/工具栏/会话树入口、本地 profile 与默认配置可编辑、主窗口启动默认 PowerShell（不重复及排除 observer/附加窗口）、错误提示 |
+| GUI-05 | 8.6 本地终端配置（PowerShell/cmd/WSL 发行版/起始目录）、菜单/工具栏/会话树入口、本地 profile 与默认配置可编辑、主窗口启动默认 PowerShell（不重复及排除 observer/附加窗口、重复正常启动在单实例插件处复用不重复创建）、错误提示 |
 | GUI-06 | 8.7 浅色/深色/跟随系统、AntD/CSS 变量实时切换、zh-CN/en-US i18n 全量走 key、错误码映射、语言即时切换与托盘重建、检查门禁 |
-| GUI-07 | 8.8 托盘菜单（打开主窗口/新建会话/退出，无打开观察窗口入口）、关闭到托盘可配置、真正退出确认与用户会话关闭、Agent 会话不受影响、观察窗口关闭语义（06） |
+| GUI-07 | 8.1.2/8.8 正常启动单实例复用（已有主窗口唤出聚焦、不增加托盘图标/不重复 PowerShell）、托盘菜单（打开主窗口/新建会话/退出，无打开观察窗口入口）、关闭到托盘可配置、菜单“文件 > 退出”与托盘“退出”真正退出、用户会话关闭与 Agent 会话不受影响、观察窗口关闭语义（06） |
 | TERM-03/05/08 | 8.2/8.6 入口与属性页联到 07 文档终端/外输入/ConPTY 设计；8.3.3 外观/终端页 |
 | KEY-02/TOOL-06 | 菜单/设置入口联到 10 文档 known_hosts 管理器与工作区锁定界面 |
 | NFR-04/05/07 | 8.2 高 DPI/多显示器、8.8 退出与系统关机、8.5 错误建议/日志目录入口 |
@@ -460,4 +462,4 @@ CREATE TABLE settings (
 - **断开/重连**：主动断开保留标签并重连；SSH 链路断开/daemon 被杀：标签置 disconnected + 警示条；GUI 自动重连 daemon 后不恢复旧会话；错误面板重试/编辑配置/关闭可用。
 - **本地终端**：菜单/工具栏/会话树三入口启动 PowerShell/cmd/WSL；**默认 PowerShell 显示提示符与命令输出正常（无提示符被过滤丢失）**；主窗口 primary 正常启动且无恢复会话时自动打开 PowerShell 标签，已有归属会话/附加窗口/观察窗口不自动创建，StrictMode 下不重复创建；默认配置编辑与自定义 local profile 持久化；起始目录不存在/Shell 缺失/WSL 缺失错误可读；本地会话 resize/交互/日志（若启用）正常；属性页不展示无关 SSH 字段。
 - **主题/i18n**：浅色/深色/跟随系统切换即时生效并重启保留；zh-CN↔en-US 切换主窗口与观察窗口文案、错误提示、空态、tooltip；原生托盘菜单当前固定中文；`npm run build` 通过；日期数字本地化；手工/CDP 冒烟无未翻译占位。
-- **托盘/退出**：托盘三项菜单（打开主窗口/新建会话/退出，无打开观察窗口入口）；close_to_tray=true 关闭最后可见窗口隐藏到托盘且用户会话继续；关闭其他窗口按规则销毁其会话；真正退出确认后用户会话全部断开、Agent 会话继续运行、再次启动 GUI 可重新观察 Agent 会话；close_to_tray=false 关闭最后窗口即退出；观察窗口关闭仅置抑制不影响任何会话；GUI 崩溃/被杀后 daemon 关闭其用户会话、Agent 会话不受影响；系统注销优雅清理。
+- **托盘/退出**：托盘三项菜单（打开主窗口/新建会话/退出，无打开观察窗口入口）；close_to_tray=true 关闭最后可见窗口隐藏到托盘且用户会话继续；关闭到托盘后再次正常启动 RShell 只唤出聚焦已有主窗口，进程数/托盘图标仍为 1，已有 PowerShell 会话保持且无 `ALREADY_EXISTS`；关闭其他窗口按规则销毁其会话；菜单“文件 > 退出”与托盘“退出”在 close_to_tray=true 时也真正退出（不隐藏），确认后用户会话全部断开、Agent 会话继续运行、再次启动 GUI 可重新观察 Agent 会话；close_to_tray=false 关闭最后窗口即退出；观察窗口关闭仅置抑制不影响任何会话；GUI 崩溃/被杀后 daemon 关闭其用户会话、Agent 会话不受影响；系统注销优雅清理。

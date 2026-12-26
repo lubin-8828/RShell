@@ -10,7 +10,7 @@
 
 | 文档 | 内容 | 一句话说明 |
 | --- | --- | --- |
-| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 需求权威基线 v1.6（82 条，GEN/CLI/OBS/SRV/AUTH/TERM/GUI/SFTP/KEY/TOOL/NFR） | 所有设计/实现/测试的验收依据 |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 需求权威基线 v1.7（82 条，GEN/CLI/OBS/SRV/AUTH/TERM/GUI/SFTP/KEY/TOOL/NFR） | 所有设计/实现/测试的验收依据 |
 | [docs/design/00-requirements-traceability.md](docs/design/00-requirements-traceability.md) | 需求追踪矩阵 | 82 条需求 ↔ 设计章节 ↔ 测试/验收（82/82 全覆盖） |
 | [docs/design/01-architecture-and-daemon.md](docs/design/01-architecture-and-daemon.md) | 架构总览与后台服务 | 进程架构、Cargo workspace、`rshelld` 生命周期、并发模型、会话权限 |
 | [docs/design/02-ipc-protocol-and-security.md](docs/design/02-ipc-protocol-and-security.md) | IPC 协议、角色与安全 | Named Pipe、JSONL 信封/操作/事件、权限矩阵、认证字段规范、安全约束 |

@@ -1478,12 +1478,7 @@ export default function MainApp() {
   }, [createSession]);
 
   // ---------- close / tray / ipc lifecycle ----------
-  const handleWindowClose = useCallback(async () => {
-    const isPrimary = startupRef.current?.primary !== false;
-    if (isPrimary && settingsRef.current["ui.close_to_tray"] !== false) {
-      await hideMainWindow().catch(() => {});
-      return;
-    }
+  const requestExit = useCallback(async () => {
     if (closePromptRef.current) return;
     closePromptRef.current = true;
     await cancelClose().catch(() => {});
@@ -1502,6 +1497,15 @@ export default function MainApp() {
       },
     });
   }, [modal, tt]);
+
+  const handleWindowClose = useCallback(async () => {
+    const isPrimary = startupRef.current?.primary !== false;
+    if (isPrimary && settingsRef.current["ui.close_to_tray"] !== false) {
+      await hideMainWindow().catch(() => {});
+      return;
+    }
+    await requestExit();
+  }, [requestExit]);
 
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeId) || null, [tabs, activeId]);
   const isPaneSplit = paneLayout !== "single" && tabs.length > 1;
@@ -1636,7 +1640,7 @@ export default function MainApp() {
           if (cmd === "new-session") {
             setQuickOpen(true);
           } else if (cmd === "exit") {
-            void handleWindowClose();
+            void requestExit();
           }
         });
         if (disposed) { try { un(); } catch { /* ignore */ } } else { unlisteners.push(un); }
@@ -2838,7 +2842,7 @@ export default function MainApp() {
       case "paneHorizontal": applyPaneLayout("horizontal"); break;
       case "paneTile": applyPaneLayout("tile"); break;
       case "paneMerge": applyPaneLayout("merge"); break;
-      case "exit": await handleWindowClose(); break;
+      case "exit": await requestExit(); break;
       case "toggleRightPanel": setRightPanelVisible((v) => !v); break;
       case "resetLayout": resetLayout(); break;
       case "search": setShowSearch(true); setTimeout(() => searchInputRef.current?.focus?.(), 30); break;

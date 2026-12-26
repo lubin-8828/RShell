@@ -571,8 +571,14 @@ fn main() {
         format!("win-{}-{}", std::process::id(), nanos)
     };
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_clipboard_manager::init())
+    let mut builder: tauri::Builder<tauri::Wry> = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init());
+    if primary {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app.clone());
+        }));
+    }
+    builder
         .invoke_handler(tauri::generate_handler![
             ipc_request,
             startup_info,
