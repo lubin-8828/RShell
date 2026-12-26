@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.1（2026-12-27，新增观察窗口独立进程/隐藏主窗口回归 M1-E2E-61..64 与 observer::tests 7 项单测） |
+| 文档版本 | v1.2（2026-12-27，观察窗口默认全屏展示与 F11 切换回归 M1-E2E-65..66；观察窗口不再读写普通窗口几何，更新 M1-E2E-51） |
 | 依据 | `docs/REQUIREMENTS.md`（OBS-01..08、CLI-11、CLI-05/10、SRV-02/03、NFR-01/02、GUI-03/07 部分、TERM-01 显示子集）；`docs/design/02`、`04`、`05`、`06`、`07`、`12` |
 | 被测版本 | workspace debug 构建（`cargo build --workspace` 成功）；GUI 前端 `npm run build` 成功；Tauri debug 运行加载 Vite dev server（`http://localhost:1420`） |
 | 测试环境 | Windows x64；Rust 1.96.0、Node 24.14.0、WebView2；远程 VM `test-host`（root，密码见 `<test-password-file>`，测试中不打印、不落盘） |
 | 执行方式 | CLI 黑盒 + 原始 IPC Node 脚本 + WebView2 CDP 检查（`--remote-debugging-port=9222`）+ Windows PowerShell 消息/窗口检测 + SQLite 配置库检查 + 视觉截图核对 |
-| 总体结论 | M1 核心功能 **通过**：OBS-01..08 功能、CLI-11、只读双强制、关闭抑制与重开快照续流、几何/标题持久化、慢消费者背压与重订阅机制均已验证；存在若干仅代码审查/部分验证项，列入第 8 节残余项，不影响 M1 功能验收 |
+| 总体结论 | M1 核心功能 **通过**：OBS-01..08 功能、CLI-11、只读双强制、关闭抑制与重开快照续流、观察窗口启动即全屏与 F11 本地切换（PTY 尺寸/内容不变）、主窗口几何与标题持久化、慢消费者背压与重订阅机制均已验证；存在若干仅代码审查/部分验证项，列入第 8 节残余项，不影响 M1 功能验收 |
 
 ---
 
@@ -15,10 +15,10 @@
 
 | 需求/能力 | 覆盖用例 | 说明 |
 | --- | --- | --- |
-| OBS-01 独立观察窗口与页签 | M1-E2E-01..06、M1-E2E-31..33 | 独立 Tauri 窗口 `observer`、每会话只读页签、排序/状态、空态、窗口仅驻留观察功能 |
+| OBS-01 独立观察窗口与页签 | M1-E2E-01..06、M1-E2E-31..33、M1-E2E-65 | 独立 Tauri 窗口 `observer`、启动即全屏且不读写普通几何、每会话只读页签、排序/状态、空态、窗口仅驻留观察功能 |
 | OBS-02 实时同步显示 | M1-E2E-07、M1-E2E-08、M1-PERF-01 | 快照 + `term.output` 续流；ANSI/颜色/输入回显/CJK 显示；延迟数值项见残余 |
 | OBS-03 强制只读 | M1-E2E-09..14、M1-UNIT-15 | 协议权限矩阵 + UI 输入/粘贴/拖放/快捷键拦截 + 本地复制/搜索豁免 |
-| OBS-04 本地查看操作 | M1-E2E-12、13、15..18 | 回滚、选择、复制、Ctrl+F 搜索高亮、大小写/无结果分支、不改变 PTY 尺寸 |
+| OBS-04 本地查看操作 | M1-E2E-12、13、15..18、M1-E2E-66 | 回滚、选择、复制、Ctrl+F 搜索高亮、大小写/无结果分支、F11 全屏/窗口切换不改变 PTY 尺寸与内容 |
 | OBS-05 关闭不影响会话 | M1-E2E-19..24 | 单页签关闭、最后页签关闭、整窗关闭、CLI 继续、TTL 不刷新 |
 | OBS-06 自动弹出与抑制 | M1-E2E-25..33、M1-E2E-44..46、M1-E2E-61..64 | 首次自动弹出、关闭抑制持久化、`--show`/`show` 清抑制、窗口已开增量加页签不抢焦点、auto_show=false、最小化不弹出、无图形静默；隐藏主窗口/无主窗口/多观察关闭抑制回归 |
 | OBS-07 重开快照与续流 | M1-E2E-05、M1-E2E-34..39 | 冷启动/重开/重订阅快照、快照与实时拼接、光标形状、截断提示、alt screen、seq 校验、`capture` 对照 |
@@ -42,7 +42,7 @@
   - `%TEMP%\bp_test.mjs`：Named Pipe 原始 GUI 连接，`observer.subscribe` 后暂停读取，触发慢消费者背压并恢复验证 `sub.resync_required`。
   - `closegui3.ps1`：向观察窗口发送 `WM_CLOSE` 模拟用户关闭；另有 `ShowWindow`/`PostMessage WM_SYSCOMMAND SC_MINIMIZE` 脚本验证最小化。
 - 测试会话命名：`m1-first`、`m1-second`、`m1-sup`、`m1-auto-base`、`m1-auto-inc`、`m1-bp1` 等；最终检查时 `m1-first`、`m1-second` 活跃，均 120×30。
-- 配置 DB：`%LOCALAPPDATA%\RShell\config.db`，`settings(key,value)`；`observer.suppressed` 默认 `false`。测试 `auto_show=false` 时用 Node 24 `node:sqlite` 临时写入并在测试后删除。窗口几何：`%LOCALAPPDATA%\RShell\gui-state.json`。
+- 配置 DB：`%LOCALAPPDATA%\RShell\config.db`，`settings(key,value)`；`observer.suppressed` 默认 `false`。测试 `auto_show=false` 时用 Node 24 `node:sqlite` 临时写入并在测试后删除。主窗口几何：`%LOCALAPPDATA%\RShell\gui-state-main.json`；观察窗口自需求 v1.6 起默认全屏、不读取/保存普通窗口几何（历史 `gui-state.json` 仅遗留兼容，不再写入）。
 
 ---
 
@@ -174,7 +174,7 @@
 | --- | --- | --- | --- | --- |
 | M1-E2E-49 | daemon 断开提示与自动重连 | GUI 打开时 `rshell daemon stop`；3 秒后恢复 daemon | 顶部 banner“daemon 连接已断开，正在重连…”；退避重连；恢复后 banner 消失，重新 `ui.observer_opened` 并加载会话快照/空态；不崩溃 | PASS（CDP 验证 banner 出现/消失、tabs=[]；重连后恢复订阅） |
 | M1-E2E-50 | GUI 启动时 daemon 不可用 | 无 daemon 启动 GUI（或停 daemon） | GUI 不崩溃，显示错误/重连状态；不泄漏正在运行的会话 | PARTIAL（重连路径覆盖；GUI 冷启动无 daemon 初始画面未单独验证） |
-| M1-E2E-51 | 关闭/重开窗口几何恢复 | 移动/缩放窗口、最大化/还原、最小化，保存后杀进程重开 | `gui-state.json` 保存 x/y/width/height/maximized；重开恢复位置尺寸与最大化状态；最小化不覆盖窗口几何 | PASS（多次重启/还原/最大化后位置与尺寸一致；离屏自动校正代码存在） |
+| M1-E2E-51 | 窗口几何恢复（主窗口持久化；观察窗口固定全屏） | 主窗口移动/缩放、最大化/还原、最小化，保存后杀进程重开；观察窗口启动与 F11 切换后核对几何文件 | 主窗口 `gui-state-main.json` 保存/恢复 x/y/width/height/maximized；观察窗口不读写 `gui-state.json`，每次启动默认全屏（见 M1-E2E-65..66） | PARTIAL（原观察窗口几何持久化路径已由全屏设计取代并移除；主窗口几何保存/恢复代码保留，本轮未重跑主窗口移动重开；观察窗口不写几何由 M1-E2E-65..66 实测覆盖） |
 | M1-E2E-52 | 最小化恢复 | 最小化后通过 `rshell show` | `ui.command focus=true` 时 `unminimize+show+set_focus`；窗口恢复正常并聚焦 | PASS（PostMessage 最小化后 show 使 ICONIC=False） |
 | M1-E2E-53 | 多显示器/离屏保护 | 保存位置位于已移除显示器区域 | 打开时校正到可见工作区 | NOT RUN（需多显示器/修改配置模拟；代码路径审查：`show_observer_window` 读 state 后限幅） |
 | M1-E2E-54 | 高 DPI/缩放 | 100%/125%/150%/200% DPI 检查布局 | 窗口/字体/页签/搜索栏不错位、不重叠、可操作 | NOT RUN（本机单 DPI；属 NFR-04/M4 兼容矩阵，后续打包测试补） |
@@ -205,6 +205,17 @@
 | M1-E2E-63 | 无主窗口 `new --show` 仅启动一个观察进程 | 无 GUI；`rshell new --local --shell powershell --name e2e-newshow --show --json` | 会话成功；只启动 1 个 `--observer --focus-session <id>` 进程；窗口可见；无双重拉起 | PASS（2026-12-27 实测：rc=0，855ms；stdout session JSON、stderr 空；进程列表仅 1 个观察进程；`observer_open=true`） |
 | M1-E2E-64 | 最后观察窗口关闭才抑制且 `show` 清抑制重开 | 观察窗口 WM_CLOSE；查状态；再 `rshell show -s e2e-auto --json` | 关闭后 `observer_open=false`、`suppressed=true`、主窗口仍隐藏；`show` 清抑制并重开焦点页签 | PASS（2026-12-27 实测：WM_CLOSE 后 `observer_open:false, observer_suppressed:true`；`show` 返回 focused/shown=true，新观察进程 `--observer --focus-session <id>`，`observer_open:true, suppressed:false`） |
 
+### 5.9 观察窗口全屏展示与 F11 切换回归（2026-12-27）
+
+背景：用户要求观察窗口每次弹出均全屏展示。需求 v1.6 明确 OBS-01/OBS-04：观察窗口启动即全屏覆盖整个显示器、不读取/保存普通窗口几何；F11 在本地切换全屏/窗口模式，不发送 IPC、不改变会话 PTY 尺寸与输出。实现：观察进程 WebviewWindowBuilder 设置 `.fullscreen(true)`；移除了观察窗口对 `--bounds`/`gui-state.json` 的恢复与 Moved/Resized/CloseRequested 几何保存；新增本地 Tauri 命令 `toggle_observer_fullscreen`，ObserverApp 捕获键盘层 F11（在交互元素判断之前，空态/搜索框聚焦也可切换）并调用该命令，不产生任何协议请求。
+
+测试环境：release 构建 `apps/gui/src-tauri/target/release/rshell-gui.exe`（custom-protocol 内嵌前端，2026-12-27 03:07 构建）连接既有 daemon（会话 `vm-log`，active，120×30）；显示分辨率 2560×1440；Win32 `GetWindowRect`/`IsWindowVisible`/`IsZoomed` 检查；F11 通过前台聚焦后 `WScript.Shell.SendKeys("{F11}")` 注入。
+
+| 编号 | 用例/分支 | 步骤/检查 | 预期 | 结果 |
+| --- | --- | --- | --- | --- |
+| M1-E2E-65 | 观察窗口启动即全屏且不写普通窗口几何 | 记录 `gui-state.json`/`gui-state-main.json` 大小与 mtime；启动 `rshell-gui.exe --observer --focus-session vm-log`；等待窗口可见后读取 Win32 窗口矩形、可见性、Zoomed；再次检查几何文件 | 窗口矩形等于显示器矩形（覆盖全屏）、可见；不恢复旧 `gui-state.json` 普通几何；`gui-state.json`/`gui-state-main.json` 不因启动/全屏事件创建或更新 | PASS（2026-12-27 release 实测：rect=`0,0,2560,1440`（2560×1440，Visible=True，Zoomed=False）；启动前后 `gui-state.json` 保持 60 bytes / mtime `2026-12-27 03:01:26`，`gui-state-main.json` 保持 59 bytes / mtime `2026-12-27 02:27:41`，均未更新） |
+| M1-E2E-66 | F11 切换全屏/窗口且 PTY 尺寸与输出不变 | 前台聚焦观察窗口；`SendKeys("{F11}")` 一次检查窗口模式矩形/可见性，再一次检查回全屏；切换前后 `rshell capture -s vm-log --no-show --json` 比对 SHA-256、`rshell list` 核对 cols×rows；核对 `gui-state.json` mtime | 第一次 F11 退出全屏变为可见普通窗口，第二次回全屏；capture 内容完全一致；会话仍 active 且 120×30；几何文件仍不更新 | PASS（2026-12-27 release 实测：全屏 `0,0,2560,1440` → 窗口模式 `338,338,1534,1137`（1196×799，Visible=True）→ 再按 F11 回到 `0,0,2560,1440`；capture 前后 SHA-256 均为 `4cbe63a307dad7b84572bd5956a51b63c5a1ce23def5488365756293d58bcbdf`；会话 active、120×30；`gui-state.json` mtime 仍为 `2026-12-27 03:01:26`） |
+
 ---
 
 ## 6. 结果汇总
@@ -215,11 +226,12 @@
 | E2E 功能（窗口/页签/只读/查看，01..23） | 23 | 23 | 0 | 0 | 0 |
 | E2E 抑制/CLI-11/状态机（24..39） | 16 | 13 | 3 | 0 | 0 |
 | E2E 快照/结束（40..48） | 9 | 7 | 2 | 0 | 0 |
-| E2E 重连/几何（49..54） | 6 | 3 | 1 | 2 | 0 |
+| E2E 重连/几何（49..54） | 6 | 2 | 2 | 2 | 0 |
 | E2E 性能/背压/稳定性（55..60） | 6 | 1 | 3 | 2 | 0 |
 | E2E 观察窗口独立进程回归（61..64） | 4 | 4 | 0 | 0 | 0 |
+| E2E 观察窗口全屏回归（65..66） | 2 | 2 | 0 | 0 | 0 |
 | 观察窗口状态机单测（`observer::tests`） | 7 | 7 | 0 | 0 | 0 |
-| **合计** | **95** | **82** | **9** | **4** | **0** |
+| **合计** | **97** | **83** | **10** | **4** | **0** |
 
 说明：PARTIAL/NOT RUN 项均不是 M1 功能缺陷；功能路径已实现，缺少的是特定环境/数值基准/逐条文案的独立执行，已列入第 8 节并在 M2/M4 对应套件跟踪。
 
@@ -236,6 +248,9 @@
 7. **快照截断/光标**：`snapshot.begin` 的 `truncated` 在回滚达到上限时置 true 并提示；光标形状通过 DECSCUSR（`\x1b[4 q` 等）恢复，`cursor_shape()` 与 xterm 6 内置宽度表已在设计 06/07 对齐说明。
 8. **一致性修复**：设计 02 §2.5.2 增补 writer flush 后计数口径与 GUI 桥说明；设计 06 修改 auto_show 语义、show 时序、去 Unicode11/addon 与 rAF/rAF 桥未实现说明；设计 07 更新 xterm 6 依赖与 addon 计划。
 9. **观察窗口独立进程修复（2026-12-27）**：根因是 `ObserverCoordinator` 把 `gui_conns`（含主窗口连接）误当观察窗口连接：`show_session` 向主窗口连接广播 `ui.command` 后等待 `ui.observer_opened`，但主窗口进程没有 observer WebviewWindow 且不会上报，最终 5s 超时 `GUI_UNAVAILABLE`；同时 `new --show` 的 `session.create(show:true)` 自动拉起与 CLI 的 `ui.show_session` 各启动一个观察进程。修复：`register_gui` 显式标记 `is_observer`，仅 `client="observer"` 进入 `open_gui` 并接受 `ui.observer_opened/closed`（主窗口上报返回 `PERMISSION_DENIED`）；`ui.command` 只发给已打开观察窗口连接；无观察窗口时 `show_session`/自动路径一律独立拉起 `rshell-gui.exe --observer`；多观察窗口时仅最后关闭才持久化 `suppressed=true`，异常断开只清运行时状态；CLI `new --show` 向 `session.create` 传 `show:false`，创建后单次 `ui.show_session`；skill 默认改为 `--show` 并移除“先确认主窗口运行”的错误要求。新增 7 个 `observer::tests` 单测与 M1-E2E-61..64 端到端回归均通过。
+10. **观察窗口默认全屏与 F11（2026-12-27）**：观察进程 WebviewWindowBuilder 设置 `.fullscreen(true)`；移除了观察窗口读取 `--bounds`/`gui-state.json` 以及 Moved/Resized/CloseRequested 几何保存（主窗口 `gui-state-main.json` 路径保持不变）；新增本地 Tauri 命令 `toggle_observer_fullscreen`（`is_fullscreen`/`set_fullscreen`）并经 ObserverApp 键盘捕获层 F11 调用，F11 在任何焦点状态优先拦截、不发送协议请求、不触发重订阅。需求 OBS-01/OBS-04 补充、文档 v1.6、设计 06/DESIGN.md/README/skill 同步；M1-E2E-65..66 实测全屏 2560×1440、F11 1196×799 窗口模式与回全屏、capture SHA-256 不变、会话 120×30。
+
+---
 
 ---
 

@@ -11,6 +11,7 @@ import {
   onIpcEvent,
   onObserverCommand,
   reconnectIpc,
+  toggleObserverFullscreen,
 } from "./ipc";
 import { TabTerminal } from "./terminal";
 import type { EventFrame, ObserverCommand, RpcErr, SessionInfo } from "./types";
@@ -658,6 +659,11 @@ export default function GuiApp() {
   // ---------------- Block local keyboard input / drag&drop / paste ----------------
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        void toggleObserverFullscreen();
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const interactive = target?.closest(
         "button, input, textarea:not(.xterm-helper-textarea), .ant-checkbox-wrapper, .search-bar",
@@ -801,7 +807,7 @@ export default function GuiApp() {
           <Button size="small" onClick={openSearch} disabled={!activeId}>
             查找 (Ctrl+F)
           </Button>
-          <span className="header-hint">关闭窗口不会结束会话</span>
+          <span className="header-hint">关闭窗口不会结束会话 · F11 切换全屏</span>
         </div>
       </header>
 

@@ -83,6 +83,10 @@ export async function showMainWindow(): Promise<void> {
   await invoke("show_main_window");
 }
 
+export async function toggleObserverFullscreen(): Promise<boolean> {
+  return await invoke<boolean>("toggle_observer_fullscreen");
+}
+
 export async function onTrayCommand(cb: (cmd: string) => void): Promise<UnlistenFn> {
   return await listen<string>("tray:command", (e) => cb(String(e.payload)));
 }

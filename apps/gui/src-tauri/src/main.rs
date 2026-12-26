@@ -129,6 +129,14 @@ fn show_main_window(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+fn toggle_observer_fullscreen(app: tauri::AppHandle) -> Result<bool, ()> {
+    let win = app.get_webview_window("observer").ok_or(())?;
+    let next = !win.is_fullscreen().map_err(|_| ())?;
+    win.set_fullscreen(next).map_err(|_| ())?;
+    Ok(next)
+}
+
+#[tauri::command]
 fn open_new_main_window() -> Result<(), Value> {
     let exe = std::env::current_exe().map_err(|e| json!({"code": "GUI_UNAVAILABLE", "message": format!("无法定位 GUI 程序：{e}")}))?;
     std::process::Command::new(exe)
@@ -577,6 +585,7 @@ fn main() {
             detach_session_window_at,
             hide_main_window,
             show_main_window,
+            toggle_observer_fullscreen,
             cancel_close
         ])
         .setup(move |app| {
@@ -656,6 +665,7 @@ fn main() {
                     .title("RShell 观察窗口")
                     .inner_size(1180.0, 760.0)
                     .min_inner_size(800.0, 500.0)
+                    .fullscreen(true)
                     .visible(false)
                     .build()?
             } else {
@@ -667,17 +677,18 @@ fn main() {
                     .build()?
             };
 
-            let geom_file = if mode == "observer" { "gui-state.json" } else { "gui-state-main.json" };
-            if let Some((x, y, width, height)) = bounds_arg {
-                use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
-                let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
-                let _ = win.set_size(Size::Physical(PhysicalSize::new(width, height)));
-            } else if let Some(geom) = load_window_geometry(geom_file) {
-                use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
-                let _ = win.set_position(Position::Physical(PhysicalPosition::new(geom.x, geom.y)));
-                let _ = win.set_size(Size::Physical(PhysicalSize::new(geom.width, geom.height)));
-                if geom.maximized {
-                    let _ = win.maximize();
+            if mode == "main" {
+                if let Some((x, y, width, height)) = bounds_arg {
+                    use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
+                    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+                    let _ = win.set_size(Size::Physical(PhysicalSize::new(width, height)));
+                } else if let Some(geom) = load_window_geometry("gui-state-main.json") {
+                    use tauri::{PhysicalPosition, PhysicalSize, Position, Size};
+                    let _ = win.set_position(Position::Physical(PhysicalPosition::new(geom.x, geom.y)));
+                    let _ = win.set_size(Size::Physical(PhysicalSize::new(geom.width, geom.height)));
+                    if geom.maximized {
+                        let _ = win.maximize();
+                    }
                 }
             }
             #[cfg(windows)]
@@ -699,17 +710,13 @@ fn main() {
             win.on_window_event(move |event| {
                 match event {
                     WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-                        if mode_for_close == "observer" {
-                            schedule_save_geometry(handle_close.clone(), "observer", "gui-state.json");
-                        } else {
+                        if mode_for_close != "observer" {
                             schedule_save_geometry(handle_close.clone(), "main", "gui-state-main.json");
                         }
                     }
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
-                        if mode_for_close == "observer" {
-                            save_window_geometry(&handle_close, "observer", "gui-state.json");
-                        } else {
+                        if mode_for_close != "observer" {
                             save_window_geometry(&handle_close, "main", "gui-state-main.json");
                         }
                         let state = handle_close.state::<AppState>();

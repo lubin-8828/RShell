@@ -1,6 +1,6 @@
 # RShell
 
-Windows 桌面 SSH 客户端与 Agent 友好的有状态终端工具：Rust 守护进程（tokio / russh / portable-pty / alacritty_terminal）+ CLI + Tauri 2 / React GUI（主窗口与独立只读观察窗口）。
+Windows 桌面 SSH 客户端与 Agent 友好的有状态终端工具：Rust 守护进程（tokio / russh / portable-pty / alacritty_terminal）+ CLI + Tauri 2 / React GUI（主窗口与独立只读观察窗口，观察窗口默认全屏）。
 
 ## 文档
 
@@ -45,6 +45,7 @@ cargo build --release --manifest-path apps/gui/src-tauri/Cargo.toml --features c
 - 启动 GUI：`rshell-gui.exe`（daemon 由 CLI/GUI 自动拉起）。
 - CLI 示例：`rshell new user@example.com --name test --show --json`、`rshell run -s test --json -- "uname -a"`、`rshell list --json`、`rshell show -s test --json`。
 - Agent 使用指南：见 `skills/rshell/SKILL.md`（安装后位于所选 Agent skills 目录）。
+- 观察窗口：独立只读窗口随 Agent 会话自动弹出，**启动即全屏展示**；按 `F11` 在全屏/窗口模式间本地切换（不改变会话 PTY 尺寸与输出，也不读写普通窗口几何）；关闭观察窗口不结束会话，再次 `rshell show -s <name>` 或 `new --show` 重新打开仍默认全屏。详见 `docs/design/06-agent-observer-window.md`。
 - 无头运行与观察窗口见 `docs/design/05-agent-cli.md`、`06-agent-observer-window.md`。
 - 配置文件、密钥与日志位于 `%LOCALAPPDATA%\RShell`；凭据保存在 Windows Credential Manager（`RShell/<ref>`）。
 - 会话管理启动时自动创建唯一根级默认文件夹 `default`（不可删除/重命名/移动）；新建会话与快速连接“保存为会话”默认归入 `default`，未指定文件夹的复制/导入/旧无归属配置也会自动归入，需要时可拖入自定义文件夹。

@@ -121,6 +121,7 @@ rshell capture -s deploy-1 --scope all --ansi --json      # 保留 SGR 颜色
 - `show` 会清除“不自动弹出”的抑制，并**自行拉起独立观察窗口进程**（即使主窗口已在运行/隐藏到托盘）；不需要事先启动主窗口。需要图形环境，失败返回 `GUI_UNAVAILABLE`（退出 255）。
 - `--show` 是尽力而为：GUI 启动失败只警告，不使 `new`/`run` 等操作失败。
 - `--no-show` 强制本次不弹窗（不改变全局抑制状态）；仅在用户明确要求不弹窗或无人值守自动化时使用。
+- 观察窗口默认**启动即全屏展示**（覆盖整个显示器）；按 `F11` 在本地切换全屏/窗口模式，再次打开仍默认全屏；全屏/窗口切换不会改变会话 PTY 尺寸，也不写入普通窗口几何。
 - 观察窗口只读，用户不能通过它输入；关闭观察窗口不会结束会话；需要时重新 `rshell show -s <name>`。
 - CLI 只能看到并操作 **Agent 会话**；GUI 用户自己的会话不会出现在 `rshell list` 中。
 
@@ -217,7 +218,7 @@ rshell run -s local-1 --json -- "Get-ChildItem"
 3. `rshell new ... --name <short-name> --show --json` 创建会话（默认显示观察窗口，skill 会自行拉起独立观察进程）；解析 JSON 的 `session_id`/`name`。仅当用户明确要求不弹窗或无人值守时改用 `--no-show`。
 4. 用 `rshell run -s <name> --json -- "<command>"` 执行；长任务设 `--timeout` 或 `--follow`；交互任务用 `send`+`wait`+`capture`。
 5. 遇到错误按错误码处理：主机密钥变化立即停止；未知主机先征得用户确认；`SESSION_BUSY` 用 `--queue` 或等待。
-6. 观察窗口默认已随 `--show` 打开；需要重新弹出或聚焦已有会话时用 `rshell show -s <name>`。
+6. 观察窗口默认已随 `--show` 打开且为全屏（`F11` 切换全屏/窗口模式）；需要重新弹出或聚焦已有会话时用 `rshell show -s <name>`。
 7. 任务结束 `rshell kill -s <name> --json`，不要把用户会话或 daemon 一并破坏。
 
 ---

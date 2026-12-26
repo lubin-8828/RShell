@@ -28,7 +28,7 @@
 
 ### 6.2.1 窗口属性
 
-- 独立顶层窗口（无父窗口），独立进程 `rshell-gui.exe --observer`，label `observer`，标题 `RShell 观察窗口`（i18n）；默认尺寸 1180×760，最小 800×500；记住上次位置/尺寸/最大化状态（GUI 本地 UI 配置，重启保留；不写入会话数据）。
+- 独立顶层窗口（无父窗口），独立进程 `rshell-gui.exe --observer`，label `observer`，标题 `RShell 观察窗口`（i18n）；**启动即全屏展示**（无边框全屏覆盖整个显示器）；按 **F11** 可在全屏与窗口模式之间切换（窗口模式保留最小 800×500；F11 是本地窗口切换，不发送 IPC、不改变会话 PTY 尺寸）；观察窗口不读取/保存普通窗口几何（不读写 `gui-state.json`，`--bounds` 不作用于观察窗口），每次启动/重开均默认全屏。
 - 窗口工具栏：只读徽标（锁图标 +“只读观察”）、页签栏、搜索按钮；**无输入框、无发送按钮、无快捷命令栏、无 SFTP/日志入口**。主窗口的快速命令/触发规则/高亮（用户会话工具）不出现在观察窗口。
 - 启动参数：`rshell-gui.exe --observer [--focus-session <id|name>]` —— 启动后直接显示观察窗口（主窗口不显示）；`--focus-session` 在加载完活跃会话页签后选中对应页签。仅 daemon 自动拉起（首次/抑制已解除的新 Agent 会话）或 CLI 显式 `--show`/`rshell show`（`ui.show_session`）可打开观察窗口；用户主窗口的工具栏、菜单、托盘均不提供“观察窗口”入口。
 - 自动拉起失败（无图形环境、spawn 失败、连接超时 5s）只写 daemon 日志并在 60s 冷却期内不再尝试自动拉起；对 CLI 保持静默（OBS-06、CLI-10）。显式 `rshell show` 不受冷却限制，失败返回 `GUI_UNAVAILABLE`（CLI-11、05 第 5.6.7 节）。
@@ -89,7 +89,7 @@
 `ReadOnlyTerminal` 对 xterm.js 的封装约束：
 
 - 创建 xterm 时设置 `disableStdin: true`；**不注册** `onData`/`onBinary`（即使注册也为空实现，永不发送 IPC）；不挂任何将用户输入转成 IPC 的桥。xterm 内部产生的终端应答（DA/DSR/OSC 52 等）全部被该空 sink 丢弃，不能写回会话。
-- 键盘：终端区域获得焦点时，window/pane 级 `keydown` 处理器仅处理**本地查看快捷键**；其余按键 `preventDefault()` 并丢弃，不传给 xterm 的输入解析。Ctrl+C：有选区时复制到剪贴板，无选区时什么都不做（不发送字节）；Ctrl+Shift+C / Ctrl+Insert 复制；Ctrl+A 仅本地全选（不发送）；Ctrl+F 打开搜索栏；Esc 关闭搜索/菜单；方向键/PageUp/PageDown 仅在本地滚动查看；Tab/Enter/Backspace/Delete/功能键/F1–F12/Alt 组合/Ctrl+V 粘贴等一律拦截。
+- 键盘：终端区域获得焦点时，window/pane 级 `keydown` 处理器仅处理**本地查看快捷键**；其余按键 `preventDefault()` 并丢弃，不传给 xterm 的输入解析。Ctrl+C：有选区时复制到剪贴板，无选区时什么都不做（不发送字节）；Ctrl+Shift+C / Ctrl+Insert 复制；Ctrl+A 仅本地全选（不发送）；Ctrl+F 打开搜索栏；**F11 切换观察窗口全屏/窗口模式**（调用 Tauri 本地窗口命令，不发送 IPC）；Esc 关闭搜索/菜单；方向键/PageUp/PageDown 仅在本地滚动查看；Tab/Enter/Backspace/Delete/功能键/F1–F12（F11 全屏切换除外）/Alt 组合/Ctrl+V 粘贴等一律拦截。
 - 粘贴/拖放/输入法（IME）：`paste`、`drop`、`dragover`、`beforeinput`、`composition*` 事件全部 `preventDefault()`；不提供粘贴菜单项；无法通过右键菜单或拖放向终端写入。
 - 鼠标上报：向 xterm 喂入数据前经过 `ObserverInputModeFilter`（仅过滤输入相关模式：鼠标上报 DECSET 1000/1002/1003/1005/1006/1015/9，focus reporting 1004，bracketed paste 2004，application keypad? 等输入模式），保证文本渲染不受影响、本地鼠标拖选与右键菜单始终可用；xterm 的鼠标事件只用于本地选择/滚动/菜单，不产生远程数据。
 - OSC 52（写剪贴板）：观察端禁止远端通过终端序列写入系统剪贴板——xterm 注册 `registerOscHandler(52, 返回 true 忽略)`（用户会话也走 10 文档的安全策略）。
@@ -144,7 +144,7 @@
 | 搜索 | Ctrl+F 或工具栏搜索按钮；输入关键字实时高亮全部匹配及当前项；Enter 下一个 / Shift+Enter 上一个 / Esc 关闭；选项：区分大小写、全词、正则 | `@xterm/addon-search` 在本地缓冲区检索并装饰高亮（不改终端内容）；正则非法时输入框标红；搜索栏打开/关闭不改变终端尺寸；仅在本地生效 |
 | 本地缩放/外观 | 主题跟随应用（浅/深/系统）；观察窗口仅使用只读主题样式 | 外观设置只影响本地显示；不改变会话 `cols/rows`/字体设置（字体设置属于用户会话配置，不作用于 Agent 会话 PTY） |
 
-**尺寸不变式**：观察窗口/Tab 容器任意调整大小（包括最大化/还原/DPI 变化）都**不调用** `fitAddon.fit()` 改变 xterm 网格列行数来同步 daemon；xterm 网格始终等于当前会话的 `cols×rows`（来自 `snapshot.begin`/`term.resized`）。容器根据可用空间等比缩放/居中显示或允许滚动查看（`ReadOnlyTerminal` 的 `ResizeObserver` 只计算 CSS 布局/缩放比例，不改变 `Terminal.cols/rows`，不发送 `session.resize`）。因此观察页面操作不会改变 PTY 尺寸（OBS-04/07 验收）。
+**尺寸不变式**：观察窗口/Tab 容器任意调整大小（包括最大化/还原、F11 全屏/窗口切换/DPI 变化）都**不调用** `fitAddon.fit()` 改变 xterm 网格列行数来同步 daemon；xterm 网格始终等于当前会话的 `cols×rows`（来自 `snapshot.begin`/`term.resized`）。容器根据可用空间等比缩放/居中显示或允许滚动查看（`ReadOnlyTerminal` 的 `ResizeObserver` 只计算 CSS 布局/缩放比例，不改变 `Terminal.cols/rows`，不发送 `session.resize`）。因此观察页面操作不会改变 PTY 尺寸（OBS-04/07 验收）。
 
 ---
 
@@ -156,6 +156,7 @@
 - 窗口关闭事件：Tauri `on_window_event(CloseRequested)` 拦截，先执行异步清理（unsubscribe 全部 + `ui.observer_closed`，超时 500ms 后强制继续）再销毁窗口；若主窗口仍在，GUI 进程保持运行；若这是唯一窗口且托盘未驻留，则退出进程（退出前同样发送 `ui.observer_closed`）。窗口最小化不触发关闭抑制（窗口仍视为打开，新会话仍新增页签，但不抢焦点）。
 - 主题/i18n（GUI-06 支撑）：观察窗口所有文案走 i18n（zh-CN/en-US），状态提示/错误文案不硬编码；只读徽标、空态、搜索栏、右键菜单、结束原因均双语。
 - 可访问性/交互细节：空态说明“观察窗口只读；关闭窗口不会结束会话”；页签 tooltip 显示完整会话名/ID/主机；结束 Toast 仅在当前窗口显示 3s，不持久化，不进入历史。
+- 全屏与窗口几何：观察进程创建 WebviewWindow 时直接以全屏方式显示，不加载 `--bounds`/`gui-state.json` 且窗口事件不写入几何文件；`F11` 通过 IPC 之外的 Tauri 本地窗口命令 `toggle_observer_fullscreen` 在 `is_fullscreen`/`set_fullscreen` 之间切换，仅影响本地窗口覆盖范围，不触发页签重订或会话 `resize`；工具栏提示显示“F11 切换全屏”。
 
 ---
 
@@ -179,10 +180,10 @@ daemon 配置项（可写入全局设置，GUI 设置页可调，均有默认值
 
 | 需求 | 设计位置 |
 | --- | --- |
-| OBS-01 | 6.1 独立窗口/组件、6.2.1 窗口属性、6.2.2 页签模型与排序/关闭/重开加载全部活跃会话，主窗口互不干扰（独立 label/窗口、独立路由） |
+| OBS-01 | 6.1 独立窗口/组件、6.2.1 窗口属性（启动即全屏、F11 切换、不读写普通几何）、6.2.2 页签模型与排序/关闭/重开加载全部活跃会话，主窗口互不干扰（独立 label/窗口、独立路由） |
 | OBS-02 | 6.4 快照+实时事件（含 ANSI/颜色/CJK/输入回显）、6.4.4 延迟与一致性、6.2.2 不重复输出（seq 去重） |
 | OBS-03 | 6.3.1 协议权限强制（写/控制全部 `PERMISSION_DENIED`）、6.3.2 前端只读拦截（无 stdin/粘贴/拖放/鼠标上报/IME/快捷键、无发送入口） |
-| OBS-04 | 6.5 滚动/复制/搜索本地操作、尺寸不变式（不 resize、不改 PTY/输出） |
+| OBS-04 | 6.5 滚动/复制/搜索/F11 全屏切换本地操作、尺寸不变式（不 resize、不改 PTY/输出） |
 | OBS-05 | 6.2.2 页签与窗口关闭流程、6.6 关闭清理；TTL/CLI 不受影响（04 第 4.7 节明确观察不计活动） |
 | OBS-06 | 6.2.3 完整状态转换矩阵、持久化抑制、首次自动弹出、冷却与无图形静默、手动/--show 清抑制、新页签不抢焦点 |
 | OBS-07 | 6.4.1–6.4.3 重开快照与续流、seq 连续校验、与 capture 一致性、不改变会话尺寸 |
@@ -197,7 +198,8 @@ daemon 配置项（可写入全局设置，GUI 设置页可调，均有默认值
 - **状态机单测**：6.2.3 表全部 11 行转换逐一验证（含持久化重启后抑制保持、`ui.observer_opened` 清抑制、自动启动失败冷却期间不再拉、GUI 异常断开不改抑制、`--show` 清抑制）；重点回归：主窗口连接已存在但无观察窗口连接时，新建会话/`ui.show_session` 必须拉起独立观察窗口进程而不是向主窗口发命令；主窗口连接调用 `ui.observer_opened` 必须 `PERMISSION_DENIED`。
 - **协议安全集成**：从 GUI 连接对 Agent 会话逐个发送 `session.input/resize/signal/kill/set_ttl/run.exec/wait.*/capture` → 全部 `PERMISSION_DENIED`，会话输出/尺寸/生命周期/TTL 均不变；`observer.subscribe` 对用户会话返回 `PERMISSION_DENIED`。
 - **快照/续流**：`yes`/大文件持续输出中反复关闭再打开观察窗口；比较重开后最终画面与 `capture` 文本一致、无缺行/重复/错位；CJK/ANSI/颜色/宽字符对齐；alt-screen 应用（vim/top）快照与续流；`sub.resync_required` 后重订阅恢复；慢消费者不阻塞 CLI `run`/PTY。
-- **只读前端**（Tauri WebDriver 或前端组件测试）：键盘任意输入、粘贴（Ctrl+V/右键/拖放/IME）、鼠标点击上报模式（`vim` 开启 mouse mode）均无 IPC 发送、会话无变化；Ctrl+F 搜索高亮、复制到剪贴板、滚动回滚均正常且 PTY 尺寸不变（`session.status` 前后一致）；窗口缩放不改变 PTY cols/rows。
+- **只读前端**（Tauri WebDriver 或前端组件测试）：键盘任意输入、粘贴（Ctrl+V/右键/拖放/IME）、鼠标点击上报模式（`vim` 开启 mouse mode）均无 IPC 发送、会话无变化；Ctrl+F 搜索高亮、复制到剪贴板、滚动回滚、F11 全屏/窗口切换均正常且 PTY 尺寸不变（`session.status` 前后一致）；窗口缩放不改变 PTY cols/rows。
+- **全屏启动与 F11 回归**：启动 `rshell-gui.exe --observer`/`rshell show` 后观察窗口覆盖整个显示器（Win32 窗口矩形等于显示器矩形）、可见且默认无普通几何恢复；`gui-state.json` 不因观察窗口移动/缩放/关闭产生或更新；CDP 发送 F11 后窗口退出全屏（恢复窗口模式、仍可见），再次 F11 回到全屏；前后会话 `cols×rows` 与 `capture` 不变、无 `session.resize`；重新打开观察窗口再次默认全屏。
 - **OBS-06 矩阵端到端**：干净环境 `rshell new` 自动弹出观察窗口；关闭窗口后新建/复用会话不再弹出（配置持久化）；`rshell show`/`--show` 恢复弹窗并聚焦页签；用户主窗口工具栏/菜单/托盘无观察窗口入口；窗口打开时新会话新增页签且不抢焦点；无图形/禁用 GUI 启动时 CLI 静默成功；关闭窗口后 CLI `run` 仍成功且 `list` 仍有会话。
 - **OBS-08**：TTL 到期/kill/SSH 断线后页签立即消失并显示原因提示；重开窗口不再出现已结束会话；daemon 重启后无法恢复历史；检查配置库/日志中无终端内容残留。
 - **性能**：本地夹具下测量写入 PTY 到观察页签渲染完成延迟 p95 <100ms；大量输出时前端帧率与内存有界（无事件积压无限增长）。

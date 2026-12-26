@@ -17,7 +17,7 @@
 | [docs/design/03-ssh-transport-auth-hostkeys.md](docs/design/03-ssh-transport-auth-hostkeys.md) | SSH 传输、认证与主机密钥 | russh 连接链、代理/跳板、认证编排、known_hosts 校验策略 |
 | [docs/design/04-session-engine.md](docs/design/04-session-engine.md) | 会话引擎、Shell 交互与 `run` 语义 | SessionActor、影子终端/事件序号、ShellTracker/OSC 6973、run/wait/TTL、本地会话 |
 | [docs/design/05-agent-cli.md](docs/design/05-agent-cli.md) | Agent CLI 与命令契约 | `rshell` 命令集、参数、认证交互、JSON/NDJSON、退出码、并发/TTL 语义 |
-| [docs/design/06-agent-observer-window.md](docs/design/06-agent-observer-window.md) | Agent 观察窗口（只读页签） | 独立窗口/页签、抑制状态机、双强制只读、快照续流、自动弹出 |
+| [docs/design/06-agent-observer-window.md](docs/design/06-agent-observer-window.md) | Agent 观察窗口（只读页签） | 独立窗口/页签、启动即全屏（F11 切换）、抑制状态机、双强制只读、快照续流、自动弹出 |
 | [docs/design/07-terminal-and-rendering.md](docs/design/07-terminal-and-rendering.md) | 终端引擎、渲染与输入 | xterm.js + 影子终端双引擎、编码、键盘/IME/粘贴、resize、主题、ConPTY |
 | [docs/design/08-gui-shell-and-profiles.md](docs/design/08-gui-shell-and-profiles.md) | 图形界面主窗口、会话管理与桌面集成 | 布局/会话树/多标签多窗口、认证对话框、i18n/主题、托盘、SQLite 表 |
 | [docs/design/09-sftp.md](docs/design/09-sftp.md) | SFTP 文件管理 | 本地/远端树状浏览器、右键菜单、编辑器、传输队列与生命周期 |
@@ -238,9 +238,9 @@ MasterPasswordHash = Argon2id PHC（v19, m=65536KiB, t=3, p=1, salt16, out32）�
 
 ### 6.3 观察窗口打开、快照续流与抑制（M1）
 
-1. 首次满足条件：daemon 检查抑制状态（settings `observer.suppressed`）→ 未抑制且没有已打开观察窗口连接时，拉起独立观察进程 `rshell-gui.exe --observer`（无论主窗口是否已运行/隐藏；无图形自动路径静默、60s 冷却；显式 `show` 等待 `ui.observer_opened` 5s 超时）；已有已打开观察窗口时仅向观察窗口连接下发 `ui.command ensure_observer`。用户关闭观察窗口后只有 `client="observer"` 的观察窗口连接可上报 `ui.observer_closed` 并由 daemon/GUI 持久化 `suppressed=true`（多观察窗口最后关闭才抑制）；此后默认不再自动弹出；GUI 不提供手动打开入口，仅 `--show`/`rshell show` 显式解除抑制并自行拉起/聚焦独立观察窗口。
+1. 首次满足条件：daemon 检查抑制状态（settings `observer.suppressed`）→ 未抑制且没有已打开观察窗口连接时，拉起独立观察进程 `rshell-gui.exe --observer`（无论主窗口是否已运行/隐藏；观察窗口启动即全屏展示，F11 切换全屏/窗口模式，不读写普通窗口几何；无图形自动路径静默、60s 冷却；显式 `show` 等待 `ui.observer_opened` 5s 超时）；已有已打开观察窗口时仅向观察窗口连接下发 `ui.command ensure_observer`。用户关闭观察窗口后只有 `client="observer"` 的观察窗口连接可上报 `ui.observer_closed` 并由 daemon/GUI 持久化 `suppressed=true`（多观察窗口最后关闭才抑制）；此后默认不再自动弹出；GUI 不提供手动打开入口，仅 `--show`/`rshell show` 显式解除抑制并自行拉起/聚焦独立观察窗口。
 2. 页签打开/重开：`observer.subscribe` 建立订阅 → daemon 生成 `snapshot.begin(seq=S)` → 分块 `snapshot.chunk`（≤256KiB）→ `snapshot.end(S)`；期间新输出按 `seq > S` 进入订阅队列；客户端先装载快照再回放后续事件，保证不丢/不重/不错位；队列满/断流由 `sub.resync_required` 触发重订阅。
-3. 只读双重强制：协议层 GUI 对 Agent 会话仅允许只读操作（写/控制/关闭均 `PERMISSION_DENIED`）；界面层 xterm 禁用 stdin/粘贴/控制快捷键，仅保留本地滚动/复制/Ctrl+F 搜索；观察窗口/页签 resize 永不发送给 PTY；关窗只解除订阅，不影响会话/TTL/CLI。
+3. 只读双重强制：协议层 GUI 对 Agent 会话仅允许只读操作（写/控制/关闭均 `PERMISSION_DENIED`）；界面层 xterm 禁用 stdin/粘贴/控制快捷键，仅保留本地滚动/复制/Ctrl+F 搜索/F11 全屏切换；观察窗口/页签 resize 永不发送给 PTY；关窗只解除订阅，不影响会话/TTL/CLI。
 4. 会话结束（TTL/kill/SSH 断线）：页签立即移除（可短暂原因提示），daemon 丢弃全部缓冲，不提供历史/回放/日志；重开窗口或重启 daemon 均不可恢复。
 
 ### 6.4 GUI 用户会话与工具链（M2–M3）
