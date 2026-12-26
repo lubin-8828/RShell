@@ -225,7 +225,7 @@
 - **内存安全**：密码/口令用可清零缓冲（`zeroize`）包裹；认证完成后尽早释放；不在错误 message 中回显秘密。
 - **UI/Tauri 边界**：
   - `src-tauri` 只向 Webview 暴露白名单 Tauri 命令（`ipc_request`、`window_*`、`clipboard_*`、`dialog_*`、`print_*` 等），不暴露 shell 执行/任意文件访问；Webview 不得导航到远程 URL，CSP 仅允许 `self` 与打包资源；禁用 devtools 于发布版。
-  - 观察窗口与主窗口共用同一套前端构建，但观察窗口入口（`observer.html`）只调用只读 IPC 与本地 UI 命令；即使前端被绕过，daemon 权限矩阵仍拒绝写操作（2.6）。
+  - 观察窗口与主窗口共用同一套前端构建与入口 `index.html`，由启动模式路由到 ObserverApp；观察窗口只调用只读 IPC 与本地 UI 命令；即使前端被绕过，daemon 权限矩阵仍拒绝写操作（2.6）。
   - 所有路径型参数（SFTP 本地路径、日志目录、导入文件）在 daemon 侧校验/规范化；文件对话框由 `src-tauri` 弹出并返回路径。
 - **DoS 防护**：单连接在途请求上限 64；单帧 16 MiB；订阅队列有界（2.5.2）；会话数默认上限 64；正则规则长度/数量与 match 时限制（文档 11）；Zmodem 采用流式读写与协议超时（文档 11），不设整文件内存缓冲；慢消费者只影响自身。
 - **错误响应**：不返回 Rust panic 信息、绝对内部路径栈或 SQL 语句；统一 `INTERNAL_ERROR` 并记录日志关联 id。

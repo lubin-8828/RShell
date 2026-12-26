@@ -10,7 +10,7 @@
 
 | 文档 | 内容 | 一句话说明 |
 | --- | --- | --- |
-| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 需求权威基线 v1.5（82 条，GEN/CLI/OBS/SRV/AUTH/TERM/GUI/SFTP/KEY/TOOL/NFR） | 所有设计/实现/测试的验收依据 |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 需求权威基线 v1.6（82 条，GEN/CLI/OBS/SRV/AUTH/TERM/GUI/SFTP/KEY/TOOL/NFR） | 所有设计/实现/测试的验收依据 |
 | [docs/design/00-requirements-traceability.md](docs/design/00-requirements-traceability.md) | 需求追踪矩阵 | 82 条需求 ↔ 设计章节 ↔ 测试/验收（82/82 全覆盖） |
 | [docs/design/01-architecture-and-daemon.md](docs/design/01-architecture-and-daemon.md) | 架构总览与后台服务 | 进程架构、Cargo workspace、`rshelld` 生命周期、并发模型、会话权限 |
 | [docs/design/02-ipc-protocol-and-security.md](docs/design/02-ipc-protocol-and-security.md) | IPC 协议、角色与安全 | Named Pipe、JSONL 信封/操作/事件、权限矩阵、认证字段规范、安全约束 |
@@ -42,7 +42,7 @@ RShell 是运行在 Windows x64 上的桌面 SSH 客户端（对标 Xshell 8 的
 | 项 | 说明 |
 | --- | --- |
 | 平台 | 仅 Windows x64：Windows 10 1909 及以上、Windows 11 |
-| 技术栈 | GUI：Tauri 2 + React + TypeScript + Ant Design 5 + xterm.js（`@xterm/xterm` 及 fit/search/web-links 等）；前端状态 Zustand、i18n i18next、拖拽 `@dnd-kit`、编辑器 CodeMirror 6 |
+| 技术栈 | GUI：Tauri 2 + React + TypeScript + Ant Design 6 + xterm.js（`@xterm/xterm` 及 fit/search addon）；前端状态用 React state、自写 i18n（`i18n.ts` 的 `tr`）、原生 Pointer 拖拽；无第三方编辑器框架 |
 | 核心/后台 | Rust：Tokio、`russh`、`russh-sftp`、`ssh-key`、`portable-pty`、`alacritty_terminal`、`encoding_rs`、`rusqlite`（bundled/WAL）、`clap` v4、`tracing`、Argon2id |
 | 本机 IPC | Windows Named Pipe `\\.\pipe\rshell-<userSID>-v1` + UTF-8 JSON Lines（每帧 ≤ 16 MiB） |
 | 持久化 | 用户配置 SQLite `%LOCALAPPDATA%\RShell\config.db`；凭据 Windows Credential Manager（DPAPI）；私钥文件 `%LOCALAPPDATA%\RShell\keys\` |
@@ -89,7 +89,6 @@ RShell/
 │       └── 12-packaging-nfr-testing.md
 ├── scripts/check-traceability.mjs  # 需求/链接/追踪矩阵校验脚本
 ├── Cargo.toml                      # Rust workspace（resolver=2、统一 lint/profile）
-├── package.json / pnpm-workspace.yaml
 ├── crates/
 │   ├── rshell-types/               # 共享数据结构、错误码、ID、常量、配置模型（无 I/O）
 │   ├── rshell-proto/               # Named Pipe 传输、JSONL 编解码、帧限制、token/ACL
@@ -102,13 +101,16 @@ RShell/
 │   ├── rshell-daemon/              # bin: rshelld；PipeServer、UiCoordinator、生命周期
 │   └── rshell-cli/                 # bin: rshell；参数解析、ensure-daemon、输出/JSON/退出码
 ├── apps/gui/
-│   ├── src-tauri/                  # package rshell-gui；Tauri 2 桥/窗口/托盘
-│   ├── src/                        # React + TS 前端（主窗口/观察窗口/功能模块）
-│   ├── index.html                  # 主窗口入口
-│   └── observer.html               # 观察窗口入口（同一 Vite 多入口）
+│   ├── package.json                # 前端依赖与脚本（npm run build = tsc --noEmit + vite build）
+│   ├── package-lock.json           # 前端依赖锁定（npm）
+│   ├── index.html                  # 唯一前端入口（main.tsx 按窗口模式路由主窗口/观察窗口）
+│   ├── src-tauri/                  # package rshell-gui；main.rs：Tauri 2 桥/多进程窗口/托盘
+│   └── src/                        # React 19 + TS + Ant Design 6 + xterm.js 前端
 ├── installer/                      # NSIS 脚本与 helpers（PATH、凭据清理、skill 安装/卸载）
-└── tests/                          # 跨 crate 集成/E2E/夹具/性能基准（含 fixtures/xshell、perf）
+└── scripts/                        # check-traceability.mjs、build-release.ps1、make-icons.ps1
 ```
+
+当前仓库无根 `tests/` 目录；Rust 测试位于各 crate 内（`#[cfg(test)]`），跨 crate 夹具/脚本按需创建，生命周期测试记录见 `docs/tests/`；本地构建产物 `dist/`、`target/`、`node_modules/`、`apps/gui/dist/` 不列入源码树（`.gitignore` 排除）。
 
 依赖方向（禁止环依赖）：`rshell-types` 为底座；`rshell-proto/terminal/ssh/secrets/zmodem` 依赖 types；`rshell-config` 依赖 types + secrets 引用类型；`rshell-core` 依赖 types/terminal/ssh/zmodem（需要时经 daemon 注入配置服务）；`rshell-daemon` 依赖 core/proto/config/secrets/types；`rshell-cli` 与 `rshell-gui` 仅做协议客户端（依赖 types/proto），不直接访问 SQLite/CredMan/SSH。
 
@@ -177,7 +179,6 @@ Frame = 一行 UTF-8 JSON；请求 { id, v:1, op, token, params?, ... }；响应
 // 配置与工具实体（08、09、10、11）
 Profile { id, name, folder_id, protocol: ssh, host/port/user, auth, proxy?, jumps[], terminal{cols,rows,scrollback,encoding,font?,theme?},
           logging? (inherit|on|off + overrides), ... }  // 不存密码/口令，仅 cred refs
-ForwardRule { id, kind: Local|Remote|Dynamic|X11, bind_host, bind_port, target_host, target_port?, enabled, rebuild_on_reconnect, socks_auth_ref?, x11_display? }
 QuickCommandGroup/QuickCommand; HighlightRule { pattern, is_regex, case_sensitive, colors, bold, enabled, order, scope };
 TriggerRule { pattern, is_regex, case_sensitive, scope, enabled, once_per_session, cooldown_ms, actions:[Send|Notify|Sound] }
 LoggingConfig { enabled, directory, filename_template, mode: append|overwrite, timestamp: none|time|datetime, encoding, flush_interval_ms }
@@ -304,9 +305,9 @@ IPC 仅本机 Named Pipe + 当前用户 DACL + 每请求随机 token；观察只
 | 依赖 / API | 用途 | 主要文档 / 参考 |
 | --- | --- | --- |
 | Tauri 2（WebView2、窗口/托盘/对话框桥） | GUI 桌面壳、多窗口（主/观察）、托盘、权限/CSP | 08、12；https://v2.tauri.app/ |
-| React + TypeScript + Ant Design 5 | 前端框架、组件、表单/树/表格/对话框 | 08；https://react.dev/ 、https://ant.design/ |
+| React 19 + TypeScript + Ant Design 6 | 前端框架、组件、表单/树/表格/对话框 | 08；https://react.dev/ 、https://ant.design/ |
 | xterm.js（`@xterm/xterm` + fit/search/web-links 等官方 addon） | 终端渲染、搜索、fit、链接 | 07；https://xtermjs.org/ |
-| Zustand / i18next / `@dnd-kit` / CodeMirror 6 | 前端状态、i18n、拖拽、内置 SFTP 编辑器 | 07、08、09 |
+| 自写前端模块（React state / `i18n.ts` / Pointer 拖拽） | 前端状态、双语文本（`tr(lang, zh, en)`）、页签/会话拖拽；无额外状态/i18n/拖拽/编辑器框架 | 07、08、09 |
 | Tokio | daemon 异步运行时、任务/通道/定时器 | 01；https://tokio.rs/ |
 | russh / russh-sftp / ssh-key | SSH2 连接/通道/认证、SFTP、密钥解析（配合自有 PPK/agent/代理/跳板） | 03、09；https://docs.rs/russh |
 | portable-pty | Windows ConPTY 本地终端（PowerShell/cmd/WSL） | 07；https://docs.rs/portable-pty |
@@ -319,9 +320,9 @@ IPC 仅本机 Named Pipe + 当前用户 DACL + 每请求随机 token；观察只
 | Windows API：`CreateMutexW`、`GetTokenInformation`、Job Object、ConPTY、WebView2 Runtime | 单实例互斥量、SID、本地 shell 生命周期、终端/渲染 | 01、04、07、12 |
 | OpenSSH agent（`\\.\pipe\openssh-ssh-agent`）与 Pageant | AUTH-04 公钥认证（不读取私钥文件） | 03 |
 | NSIS / WiX MSI / WebView2 Evergreen Bootstrapper | 安装/升级/卸载、每用户部署、缺 WebView2 自动安装 | 12 §12.5 |
-| 开发/测试工具 | Rust stable + cargo fmt/clippy/test；Node 24+、pnpm 11+、Vitest、TS typecheck/lint；Docker/Linux 容器（OpenSSH/lrzsz 夹具）、Win32-OpenSSH、`tauri-driver`/WebdriverIO | 12 §12.9 |
+| 开发/测试工具 | Rust stable + cargo fmt/clippy/test；Node 24+、npm、TypeScript（`npm run --prefix apps/gui build` 内含 `tsc --noEmit`）；WebView2 CDP 自动化脚本 + Win32 窗口检测/手工清单；Docker/Linux 容器（OpenSSH/lrzsz 夹具）、Win32-OpenSSH | 12 §12.9 |
 
-> 具体 crate/npm 版本在实现时锁定于 `Cargo.lock`/`pnpm-lock.yaml`；引入新依赖需同步更新 01 §1.4 与 12 §12.9 的依赖审计项，不得擅自替换 GEN-04 技术路线。
+> 具体 crate/npm 版本在运行时锁定于 `Cargo.lock`/`apps/gui/package-lock.json`；引入新依赖需同步更新 01 §1.4 与 12 §12.9 的依赖审计项，不得擅自替换 GEN-04 技术路线。
 
 ---
 
@@ -355,7 +356,7 @@ npm --prefix apps/gui run dev        # 调试 GUI 时需运行在 1420
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -Version 0.1.0
 ```
 
-- 测试夹具：`tests/fixtures/`（协议 golden、SSH 主机密钥/密钥材料、Xshell `.xsh` 样本）、`tests/perf/`（12 §12.2 基准脚本）、Docker/Linux 容器（OpenSSH + SFTP + lrzsz）用于真实协议/SFTP/Zmodem 集成测试；具体套件 ID 见 12 §12.9.1 与 00 矩阵。
+- 测试夹具：协议 golden、SSH 主机密钥/密钥材料、Xshell `.xsh` 样本与 12 §12.2 性能基准脚本按需放入 `tests/fixtures/`、`tests/perf/`（当前以各 crate 内测试与脚本化/手工 E2E 为主）；Docker/Linux 容器（OpenSSH + SFTP + lrzsz）用于真实协议/SFTP/Zmodem 集成测试；具体套件 ID 见 12 §12.9.1 与 00 矩阵。
 - 调试/诊断：daemon 日志 `%LOCALAPPDATA%\RShell\logs\daemon.log`，GUI 日志 `logs\gui.log`；开发期可用环境变量 `RShell_DAEMON_LOG=debug`（仅诊断、不输出秘密）；Named Pipe `\\.\pipe\rshell-<userSID>-v1`，token `%LOCALAPPDATA%\RShell\daemon.token`；错误对象带 `code`/`message`/`details`，按 12 §12.7 定位；日志/错误不得包含密码/口令/token/终端内容。
 - 注意：前端不直接访问 SQLite/SSH/CredMan（全部经 daemon IPC）；不要绕过 `rshell-proto` 手写帧；新增/修改操作/事件/错误码必须先改 02/12 文档与 00 矩阵；GUI 观察窗口只读路径不得调用任何写操作。
 
@@ -401,4 +402,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -V
 - **树状拆分与双向导航**：本文件是根文档，保留概述/全局约定/核心决策/导航索引；模块细节在 `docs/design/` 子文档（01–12），每个子文档顶部链接回 `../../DESIGN.md` 并列出相关文档；根文档索引全部子文档与一句话职责。后续继续膨胀时按同规则向更深层拆分（`docs/design/<module>/<sub>.md`），并更新导航与索引。
 - **需求追踪闭环**：任何需求/设计/错误码/操作变更必须同步更新 `docs/design/00-requirements-traceability.md`（保持 82 条一一映射与验证入口）、各文档“需求覆盖对照”及 `scripts/check-traceability.mjs` 校验通过；新增需求/错误码先改 REQUIREMENTS/12 §12.7 和 02，再实现。实现完成后在追踪矩阵/测试章节登记实际测试文件/用例/证据。
 - **共享约定不可擅自变更**：第 3 节命名约定、路径/凭据键、协议字段/错误码、权限矩阵、常量上限只能按上述顺序修订文档后改动；各文档有冲突时以 `docs/REQUIREMENTS.md` + 02 协议规范 + 12 常量/错误码总表为准并回写修正所有引用。
-- **验证要求**：文档改动后运行 `node scripts/check-traceability.mjs`（ID 完整性/追踪缺项/相对链接/旧命名检查）；代码阶段每次提交运行 12 §12.9.2 CI 门禁（fmt/clippy/tsc/lint/test + 文档校验），相关需求测试证据回写追踪矩阵；任何需求不得以“不支持/后续再说”永久降级（GEN-03）。
+- **验证要求**：文档改动后运行 `node scripts/check-traceability.mjs`（ID 完整性/追踪缺项/相对链接/旧命名检查）；代码阶段每次提交运行 12 §12.9.2 验证门禁（Rust fmt/clippy/test + 前端 `npm run --prefix apps/gui build`（含 tsc --noEmit）+ 文档校验），相关需求测试证据回写追踪矩阵；任何需求不得以“不支持/后续再说”永久降级（GEN-03）。

@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.2（2026-12-27，观察窗口默认全屏展示与 F11 切换回归 M1-E2E-65..66；观察窗口不再读写普通窗口几何，更新 M1-E2E-51） |
+| 文档版本 | v1.3（2026-12-27，文档一致性同步：更新测试入口/几何描述；观察窗口默认全屏展示与 F11 切换回归 M1-E2E-65..66） |
 | 依据 | `docs/REQUIREMENTS.md`（OBS-01..08、CLI-11、CLI-05/10、SRV-02/03、NFR-01/02、GUI-03/07 部分、TERM-01 显示子集）；`docs/design/02`、`04`、`05`、`06`、`07`、`12` |
-| 被测版本 | workspace debug 构建（`cargo build --workspace` 成功）；GUI 前端 `npm run build` 成功；Tauri debug 运行加载 Vite dev server（`http://localhost:1420`） |
+| 被测版本 | workspace debug/release 构建（`cargo build --workspace` 成功）；GUI 前端 `npm run build` 成功；早期调试路径使用 Vite dev server（`http://localhost:1420`），全屏回归使用 Tauri `custom-protocol` 内嵌前端 release 版（无 Vite，见 §5.9） |
 | 测试环境 | Windows x64；Rust 1.96.0、Node 24.14.0、WebView2；远程 VM `test-host`（root，密码见 `<test-password-file>`，测试中不打印、不落盘） |
 | 执行方式 | CLI 黑盒 + 原始 IPC Node 脚本 + WebView2 CDP 检查（`--remote-debugging-port=9222`）+ Windows PowerShell 消息/窗口检测 + SQLite 配置库检查 + 视觉截图核对 |
 | 总体结论 | M1 核心功能 **通过**：OBS-01..08 功能、CLI-11、只读双强制、关闭抑制与重开快照续流、观察窗口启动即全屏与 F11 本地切换（PTY 尺寸/内容不变）、主窗口几何与标题持久化、慢消费者背压与重订阅机制均已验证；存在若干仅代码审查/部分验证项，列入第 8 节残余项，不影响 M1 功能验收 |
@@ -35,14 +35,14 @@
 ## 2. 测试环境与资产
 
 - 远程：VM `test-host:22`，root 密码经 `--password-stdin` 或原始 IPC 读取，未写入仓库/日志/凭据库。
-- 被测程序：`target/debug/rshelld.exe`、`target/debug/rshell-gui.exe`（由 `apps/gui/src-tauri/target/debug/rshell-gui.exe` 复制）、`target/debug/rshell.exe`。
-- 运行环境：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222 --remote-allow-origins=*"`；前端 Vite dev server `http://localhost:1420`；daemon 通过 `nohup` 无头启动或 `rshell daemon start`。
+- 被测程序：`target/debug/rshelld.exe`、`target/debug/rshell-gui.exe`、`target/debug/rshell.exe`；全屏回归使用 release `apps/gui/src-tauri/target/release/rshell-gui.exe`（`custom-protocol` 内嵌前端，见 §5.9）。
+- 运行环境：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222 --remote-allow-origins=*"`；历史调试路径使用前端 Vite dev server `http://localhost:1420`，release 版不需要；daemon 通过 `nohup` 无头启动或 `rshell daemon start`。
 - 临时测试脚本（位于 `%TEMP%`，不纳入仓库）：
   - `/tmp/cdp.mjs`：通过 CDP 执行页面 JS，读取页签文本/活动页签/空态/搜索状态等。
   - `%TEMP%\bp_test.mjs`：Named Pipe 原始 GUI 连接，`observer.subscribe` 后暂停读取，触发慢消费者背压并恢复验证 `sub.resync_required`。
   - `closegui3.ps1`：向观察窗口发送 `WM_CLOSE` 模拟用户关闭；另有 `ShowWindow`/`PostMessage WM_SYSCOMMAND SC_MINIMIZE` 脚本验证最小化。
 - 测试会话命名：`m1-first`、`m1-second`、`m1-sup`、`m1-auto-base`、`m1-auto-inc`、`m1-bp1` 等；最终检查时 `m1-first`、`m1-second` 活跃，均 120×30。
-- 配置 DB：`%LOCALAPPDATA%\RShell\config.db`，`settings(key,value)`；`observer.suppressed` 默认 `false`。测试 `auto_show=false` 时用 Node 24 `node:sqlite` 临时写入并在测试后删除。主窗口几何：`%LOCALAPPDATA%\RShell\gui-state-main.json`；观察窗口自需求 v1.6 起默认全屏、不读取/保存普通窗口几何（历史 `gui-state.json` 仅遗留兼容，不再写入）。
+- 配置 DB：`%LOCALAPPDATA%\RShell\config.db`，`settings(key,value)`；`observer.suppressed` 默认 `false`。测试 `auto_show=false` 时用 Node 24 `node:sqlite` 临时写入并在测试后删除。主窗口几何：`%LOCALAPPDATA%\RShell\gui-state-main.json`；观察窗口自需求 v1.6 起默认全屏、不读写 `gui-state-main.json` 与旧 `gui-state.json`。
 
 ---
 
@@ -174,9 +174,9 @@
 | --- | --- | --- | --- | --- |
 | M1-E2E-49 | daemon 断开提示与自动重连 | GUI 打开时 `rshell daemon stop`；3 秒后恢复 daemon | 顶部 banner“daemon 连接已断开，正在重连…”；退避重连；恢复后 banner 消失，重新 `ui.observer_opened` 并加载会话快照/空态；不崩溃 | PASS（CDP 验证 banner 出现/消失、tabs=[]；重连后恢复订阅） |
 | M1-E2E-50 | GUI 启动时 daemon 不可用 | 无 daemon 启动 GUI（或停 daemon） | GUI 不崩溃，显示错误/重连状态；不泄漏正在运行的会话 | PARTIAL（重连路径覆盖；GUI 冷启动无 daemon 初始画面未单独验证） |
-| M1-E2E-51 | 窗口几何恢复（主窗口持久化；观察窗口固定全屏） | 主窗口移动/缩放、最大化/还原、最小化，保存后杀进程重开；观察窗口启动与 F11 切换后核对几何文件 | 主窗口 `gui-state-main.json` 保存/恢复 x/y/width/height/maximized；观察窗口不读写 `gui-state.json`，每次启动默认全屏（见 M1-E2E-65..66） | PARTIAL（原观察窗口几何持久化路径已由全屏设计取代并移除；主窗口几何保存/恢复代码保留，本轮未重跑主窗口移动重开；观察窗口不写几何由 M1-E2E-65..66 实测覆盖） |
+| M1-E2E-51 | 窗口几何恢复（主窗口持久化；观察窗口固定全屏） | 主窗口移动/缩放、最大化/还原、最小化，保存后杀进程重开；观察窗口启动与 F11 切换后核对几何文件 | 主窗口 `gui-state-main.json` 保存/恢复 x/y/width/height/maximized；观察窗口不读写 `gui-state-main.json` 与旧 `gui-state.json`，每次启动默认全屏（见 M1-E2E-65..66） | PARTIAL（原观察窗口几何持久化路径已由全屏设计取代并移除；主窗口几何保存/恢复代码保留，本轮未重跑主窗口移动重开；观察窗口不写几何由 M1-E2E-65..66 实测覆盖） |
 | M1-E2E-52 | 最小化恢复 | 最小化后通过 `rshell show` | `ui.command focus=true` 时 `unminimize+show+set_focus`；窗口恢复正常并聚焦 | PASS（PostMessage 最小化后 show 使 ICONIC=False） |
-| M1-E2E-53 | 多显示器/离屏保护 | 保存位置位于已移除显示器区域 | 打开时校正到可见工作区 | NOT RUN（需多显示器/修改配置模拟；代码路径审查：`show_observer_window` 读 state 后限幅） |
+| M1-E2E-53 | 多显示器/离屏保护 | 保存位置位于已移除显示器区域 | 打开时校正到可见工作区 | NOT RUN（观察窗口已改为固定全屏、不恢复/限幅普通几何，本项不再适用；多显示器离屏保护转主窗口/M4 兼容矩阵） |
 | M1-E2E-54 | 高 DPI/缩放 | 100%/125%/150%/200% DPI 检查布局 | 窗口/字体/页签/搜索栏不错位、不重叠、可操作 | NOT RUN（本机单 DPI；属 NFR-04/M4 兼容矩阵，后续打包测试补） |
 
 ### 5.7 性能、背压与稳定性（NFR-01/02、SRV-03）

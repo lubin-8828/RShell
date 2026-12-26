@@ -12,40 +12,36 @@
 
 ```
 rshell-gui (Tauri 2, 每窗口独立进程，单 WebviewWindow)
-├── Rust 后端 (src-tauri)
-│   ├── GuiBridge：独占一条到 rshelld 的 GUI 连接（Named Pipe JSON Lines），
-│   │   负责握手、request/response 路由、事件分发到各 Webview 窗口、断线重连
-│   ├── WindowRegistry：窗口/窗口标签/所属 Webview 与 daemon 连接内 window_id 映射
-│   ├── TrayController：托盘图标与菜单、单实例唤起、关闭到托盘/真正退出
-│   └── Tauri commands：仅暴露白名单命令（window.*、daemon.request、clipboard、dialog、theme、app.*）
-└── React + TypeScript 前端（按功能模块）
-    ├── app/：启动、窗口路由（main/observer）、全局 Provider、i18n、主题、错误边界
-    ├── features/sessions/：会话树、会话属性对话框、快速连接、保存连接为会话
-    ├── features/tabs/：标签栏、终端工作区、TabModel、会话创建/重连/关闭
-    ├── features/terminal/：TerminalView（用户）、外观面板（07 文档）
-    ├── features/dialogs/：认证/主机密钥/粘贴保护/确认等模态框
-    ├── features/sftp/：可停靠 SFTP 树状浏览器面板（09 文档）
-    ├── features/observer/：独立观察窗口（06 文档）
-    └── shared/：Ant Design 主题封装、i18n 资源、daemon 客户端封装、通用组件
+├── Rust 后端 (src-tauri/src/main.rs)
+│   ├── IpcClient：独占一条到 rshelld 的 Named Pipe JSON Lines 连接，
+│   │   负责握手、request/response 路由、事件读取、断线重连与自动拉起 daemon
+│   ├── 启动参数与窗口：按 --observer/--new-window/--attach-session/--bounds/--focus-session 创建唯一 WebviewWindow
+│   ├── 主窗口几何：读写 gui-state-main.json（仅主窗口，不读写旧 gui-state.json）
+│   └── Tauri commands：ipc_request、startup_info、窗口/拖拽/断开控制、toggle_observer_fullscreen 等白名单命令
+└── React + TypeScript 前端（扁平源码，自写 i18n.ts，无额外状态/拖拽/编辑器框架）
+    ├── main.tsx：按启动模式（main/observer）路由到 MainApp / ObserverApp
+    ├── MainApp.tsx：主窗口外壳、会话树、标签/窗格、终端、认证、工具与设置
+    ├── App.tsx：ObserverApp 只读观察窗口（06 文档）
+    ├── M3Panels.tsx：SFTP、密钥、主机密钥、工具等面板
+    ├── ipc.ts / types.ts / terminal.ts / i18n.ts / filter.ts / styles.css：IPC 封装、类型、终端、i18n、过滤与样式
+    └── 共享：Ant Design 6 主题封装、daemon 客户端封装、通用组件
 ```
 
-- GUI 进程内所有主窗口**共用 Rust 后端的一条 daemon 连接**（连接类型 `gui`，握手见 02 第 2.3 节）。这样同一连接创建的多个用户会话天然可跨窗口搬迁控制权（无需跨连接授权）；每个会话的 `window_id` 仅用于窗口关闭清理与界面归属。
-- 前端不直接访问 Named Pipe：React 通过 `invoke("daemon.request", { op, params })` 发送请求、通过 `listen("daemon.event")` 接收事件；Rust `GuiBridge` 负责与 daemon 的 JSON Lines 编解码、token、重连与背压（07/02 文档）。终端数据流事件根据 `sub_id`/`session_id` 路由到对应窗口 Webview。
-- 前端状态（Zustand store，按窗口隔离）：
-  - `tabsStore`：`TabModel[]`、`activeTabId`，以及每个 tab 的 `sessionId`、连接状态、错误、未读 bell。
-  - `layoutStore`：面板可见性/宽度、窗口几何、停靠面板选中页签；变化防抖 300ms 写回 daemon 配置（`settings` 中的 `ui.window_states`）。
-  - `profileStore`：会话树、快速连接临时配置、会话属性编辑缓冲。
-  - `settingsStore`：界面主题、语言、全局终端外观、关闭到托盘等（由 daemon `config.*` 读取/写入）。
-  - `dialogStore`：模态对话框队列（同一时刻至多一个认证/主机密钥模态；确认类可叠加）。
-- **状态单一事实来源**：窗口内标签的**会话状态**以 daemon 事件（`session.state`/`term.resized`/`session.closed`）为准，前端 store 只缓存展示态；会话是否存活、尺寸、TTL 由 daemon 持有，不在前端臆造。
+- 每个 GUI 窗口进程独占一条 daemon 连接（主窗口连接类型 `gui`、握手见 02 第 2.3 节；观察窗口为 `observer`），连接只承载本进程的窗口与用户会话；跨窗口拖拽通过 `session_move_window` / `ui.window_*` 协调迁移会话归属，不依赖共享连接；每个会话的 `window_id` 用于归属、窗口关闭清理与界面路由。
+- 前端不直接访问 Named Pipe：React 通过 `invoke("ipc_request", { op, params })` 发送请求、通过 `listen("ipc:event")` 接收事件（另有 `ipc:disconnected`/`ipc:reconnected` 等生命周期事件）；Rust `main.rs` 负责与 daemon 的 JSON Lines 编解码、token、断线重连与事件桥接（07/02 文档）。终端数据流事件按 `sub_id`/`session_id` 分发到本窗口 Webview。
+- 前端状态按窗口隔离，由 `MainApp`/`ObserverApp` 的 React state 持有：
+  - 主窗口标签/页签状态：`TabModel[]`、活跃标签、每标签的 `sessionId`、连接状态、错误、未读 bell、终端引用与窗格布局。
+  - 面板/停靠状态：可见性、宽度、高度、停靠位置与选中页签；变化防抖 300ms 按 `window_id` 写回 daemon `config.window_states.set`（SQLite 独立表 `window_states`）。
+  - 会话树/快速连接/属性编辑、设置、模态队列由主窗口 React state 与 daemon `config.*` 同步；前端不使用独立 Zustand store。
+  - 主窗口几何（位置/大小/最大化）由 Rust 保存到 `gui-state-main.json`，不写入配置表；观察窗口固定全屏，不持久化几何。
+- **状态单一事实来源**：窗口内标签的**会话状态**以 daemon 事件（`session.state`/`term.resized`/`session.closed`）为准，前端状态只缓存展示态；会话是否存活、尺寸、TTL 由 daemon 持有，不在前端臆造。
 
 ### 8.1.2 多进程窗口模型
 
-- 每个主窗口由独立的 `rshell-gui.exe` 进程承载，并独占一条 daemon GUI 连接（`client_kind="gui"`，握手携带 `window_id`）；不再依赖 Tauri single-instance 插件做窗口复用。
-- 每个 GUI 窗口由独立 `rshell-gui.exe` 进程承载、每进程单 WebviewWindow、独占一条 daemon 连接（见 8.1.2）：主窗口以固定 label `main` 创建，标题 `RShell`，`window_id` 由启动参数决定 `win-<pid>-<nanos>`，握手 `client="gui"`；观察窗口由独立进程 `rshell-gui.exe --observer` 启动，窗口标题 `RShell 观察窗口`，`window_id="observer"`，握手 `client="observer"`，不创建托盘、不拥有用户会话（见 06 文档）。主窗口已运行（可见/最小化/隐藏到托盘）且观察窗口未打开时，daemon 仍拉起独立观察窗口进程。
+- 每个 GUI 窗口由独立 `rshell-gui.exe` 进程承载、每进程单 WebviewWindow、独占一条 daemon 连接（不再依赖 Tauri single-instance 插件做窗口复用）：主窗口以固定 label `main` 创建，标题 `RShell`，`window_id` 为 `win-<pid>-<nanos>`，握手 `client="gui"`；观察窗口由独立进程 `rshell-gui.exe --observer` 启动，窗口标题 `RShell 观察窗口`，`window_id="observer"`，握手 `client="observer"`，默认全屏、不创建托盘、不拥有用户会话（见 06 文档）。主窗口已运行（可见/最小化/隐藏到托盘）且观察窗口未打开时，daemon 仍拉起独立观察窗口进程。
 - 首个主窗口（不带 `--new-window`/`--attach-session` 参数，`primary=true`）创建系统托盘；后续 `--new-window` 主窗口 `primary=false`，不创建托盘。`--attach-session <session_id>` 用于“分离到新窗口”。
-- 每个主窗口拥有独立 React 根、独立标签/布局状态；`profileStore`/`settingsStore` 通过 daemon 配置保持一致，跨窗口变更以 daemon 广播事件（`config.changed`、见 8.9）刷新。
-- 窗口加载后调用 `ui.window_opened { window_id }` 登记自身并接收该窗口所属的用户会话；窗口真正关闭时调用 `ui.window_closed { window_id }`，daemon 关闭该窗口拥有的所有用户会话（Agent 会话不受影响；见 8.8 与 02 第 2.6 节）。
+- 每个主窗口拥有独立 React 根、独立标签/布局状态；会话树与设置通过 daemon 配置保持一致，跨窗口变更以 daemon 广播事件（`config.changed`、见 8.9）刷新。
+- 主窗口加载后调用 `ui.window_opened { window_id }` 登记自身并接收该窗口所属的用户会话；窗口真正关闭时调用 `ui.window_closed { window_id }`，daemon 关闭该窗口拥有的所有用户会话（Agent 会话不受影响；见 8.8 与 02 第 2.6 节）。观察窗口握手后调用 `ui.observer_opened` 登记，不登记用户窗口、不拥有用户会话。
 
 ---
 
@@ -94,8 +90,8 @@ rshell-gui (Tauri 2, 每窗口独立进程，单 WebviewWindow)
 - **状态栏**：左侧当前会话名+连接状态；中部 host:port + `cols×rows` + 编码；右侧 TTL 剩余（仅 Agent 观察页签显示；主窗口用户会话无 TTL）或当前时间/网络状态；错误 toast 与状态栏可点击查看详情。状态实时更新（`term.resized`、`term.encoding`、`session.state`）。
 - **高 DPI 与多显示器**：
   - 全部使用逻辑像素（CSS px）与 Ant Design 栅格/flex 布局，Tauri WebView2 自动按系统 DPI 缩放；字体渲染使用 xterm.js 的 `devicePixelRatio` 自动适配；100%–200% 缩放下不出现布局溢出/遮挡；窗口位置/大小持久化用逻辑坐标，恢复时校验当前显示器工作区，若矩形完全落在不存在的显示器上则钳制到主显示器可见区域并保留尺寸上限；多显示器间拖动/跨屏缩放正常。
-  - 最小窗口尺寸 900×600（主窗口），保证菜单/标签/终端可用；不强制固定宽高比。
-- **布局持久化**（GUI-01）：`ui.window_states` 保存主窗口几何 `{ x, y, width, height, maximized }` 与右侧可停靠面板状态 `{ rightPanelVisible, rightPanelWidth, rightPanelHeight, rightPanelDock, rightPanelTab }`；浮动工具窗口的打开状态与位置不持久化（重启后默认关闭），避免恢复过期管理视图。重启后仅恢复最近活跃的一个主窗口的几何与布局，不恢复标签页/会话（SRV-06）；新建主窗口时按窗口序号的上次几何创建并钳制到可见工作区。窗口几何变化（move/resize/maximize/unmaximize）与面板拖拽/切换防抖 300ms 写入，退出前 flush。
+  - 最小窗口尺寸 960×600（主窗口），保证菜单/标签/终端可用；观察窗口最小 800×500、启动默认全屏（F11 切换窗口化全屏）；不强制固定宽高比。
+- **布局持久化**（GUI-01）：主窗口**停靠面板状态** `{ rightPanelVisible, rightPanelWidth, rightPanelHeight, rightPanelDock, rightPanelTab }` 通过 `config.window_states.get/set` 按 `window_id` 存入 SQLite 独立表 `window_states`（变化防抖 300ms 写入）；**窗口几何** `{ x, y, width, height, maximized }` 由 Rust 侧写入 `%LOCALAPPDATA%\RShell\gui-state-main.json`，观察窗口不读写该文件，也不读写旧 `gui-state.json`。浮动工具窗口的打开状态与位置不持久化（重启后默认关闭），避免恢复过期管理视图。重启后仅恢复最近活跃的一个主窗口的几何与布局，不恢复标签页/会话（SRV-06）；新建主窗口时按窗口序号的上次几何创建并钳制到可见工作区。窗口几何变化（move/resize/maximize/unmaximize）由主窗口进程防抖保存；面板拖拽/切换防抖 300ms 写入；退出前 flush。
 - **重置布局**：菜单“视图 > 重置布局”关闭当前浮动工具窗口、将右侧面板/宽度恢复默认值并保存，不改变会话与终端内容。
 
 ---
@@ -286,7 +282,7 @@ interface TabModel {
 
 ### 8.5.1 连接流程与对话框
 
-用户点击连接 → 前端调用 `session.create`（`kind:"gui"`，profile 配置/临时配置，`initial_cols/rows` 由终端容器预估或 profile 尺寸，window_id）→ daemon 返回 `session_id` 并开始异步连接/认证事件；会话事件经 `GuiBridge` 分发：
+用户点击连接 → 前端调用 `session.create`（`kind:"gui"`，profile 配置/临时配置，`initial_cols/rows` 由终端容器预估或 profile 尺寸，window_id）→ daemon 返回 `session_id` 并开始异步连接/认证事件；会话事件经本窗口 Rust IPC 桥接（`ipc:event`）分发：
 
 | 事件（daemon→GUI） | 界面响应 | 用户操作 → 请求 |
 | --- | --- | --- |
@@ -337,20 +333,20 @@ interface TabModel {
 
 - 三种模式：`light`、`dark`、`system`（默认 `system`）；保存在 `settings` 的 `ui.theme_mode`。
 - `system` 模式通过 WebView `prefers-color-scheme` 媒体监听 + Tauri 窗口主题事件跟随 Windows 应用主题变化，实时切换无需重启；`light`/`dark` 强制覆盖。
-- 实现：Ant Design 5 `ConfigProvider` + `theme.defaultAlgorithm`/`darkAlgorithm`（可微调 token：主色、圆角、字体），CSS 变量定义应用外壳/面板/状态栏颜色；设置页切换后即时生效并持久化；各主窗口与观察窗口（仅外壳，不是终端配色）同步更新（配置事件广播）；不强制重启。
+- 实现：Ant Design 6 `ConfigProvider` + `theme.defaultAlgorithm`/`darkAlgorithm`（可微调 token：主色、圆角、字体），CSS 变量定义应用外壳/面板/状态栏颜色；设置页切换后即时生效并持久化；各主窗口与观察窗口（仅外壳，不是终端配色）同步更新（配置事件广播）；不强制重启。
 - 终端配色属于终端术语（07 文档 7.7），独立于界面明暗主题；界面主题默认仅影响外壳与控件，不改写用户终端配色方案（避免干扰配色选择）。
 - 高对比度/Windows 缩放：遵循系统缩放（NFR-04）；不破坏 WebView2 默认焦点可见性；AntD 组件焦点环保留。
 
 ### 8.7.2 国际化（zh-CN / en-US）
 
-- 资源组织：`src/i18n/locales/zh-CN.ts`、`en-US.ts` 扁平命名空间 key（如 `menu.file.newSession`、`session.dialog.auth.title`），默认 `zh-CN`，可在设置 > 外观/语言切换；初始默认 `zh-CN`（不跟随系统），切换后持久化到 `ui.language`。
+- 资源组织：自写 `apps/gui/src/i18n.ts` 导出 `Lang = "zh-CN" | "en-US"`、`normalizeLang(value)` 与 `tr(lang, zh, en)`；组件内通过 `t(zh, en)` 按当前语言返回文案，无独立 locale 资源文件与 key 命名空间。默认 `zh-CN`（不跟随系统），可在设置 > 外观/语言切换；切换后持久化到 `ui.language`。
 - 文案规范：
-  - 前端所有用户可见文本（菜单、按钮、表单标签/占位/校验消息、提示、对话框、状态栏、空态、tooltip、aria-label、托盘菜单/通知、窗口标题）一律走 `t()`；禁止在组件中写死中英文（CI 校验：扫描 `src/**/*.{ts,tsx}` 的 JSX 文本与字符串字面量中含 CJK 的情况，白名单仅测试/常量识别；允许代码注释）。
-  - 后端 daemon 返回的 `ApiError { code, message, details }`：`message` 为英文开发者信息，GUI 显示时按 `code` 查 i18n 模板并代入 `details` 参数；未收录的错误码回退显示 `message`。认证提示文本来自远端服务器的 `instruction/prompt` 属于远端内容原样显示（不翻译），周围标签/按钮本地化。
-  - 日期/时间/数字/相对时间用 `Intl.DateTimeFormat`/`Intl.RelativeTimeFormat` 按当前 locale；终端内远端输出不翻译。
-  - Rust 侧托盘菜单、原生对话框标题/按钮（如需）通过 daemon/前端同步的当前语言重新生成（Tauri menu 重建）或使用图标+前端自定义窗口；设计采用 Tauri 托盘菜单由 Rust 构建，语言切换时调用 `tray.rebuild(language)` command 以对应语言重建菜单与 tooltip。
-- 完整性门禁：`pnpm i18n:check`（脚本）校验 zh-CN 与 en-US 的 key 集合一致、无空值、无未使用 key 告警（未使用不失败）、运行期 `t()` 缺失 key 在开发模式 `console.error` 并在测试中失败；GUI 冒烟测试用 Playwright/WebDriver（或人工清单）在两种语言下走主流程并断言关键文案翻译。界面核心流程无未翻译 key 泄漏。
-- 默认语言 zh-CN；切换后所有已打开窗口即时重渲染（react-i18next 变更事件），无需重启；后端触发的托盘/原生菜单同步重建；终端菜单/对话框随前端更新。错误码映射表与语言文件同步维护。
+  - 主窗口与观察窗口的用户可见文本（菜单、按钮、表单标签/占位/校验消息、提示、对话框、状态栏、空态、tooltip、aria-label、窗口标题）优先通过 `t()`/`tr()` 提供中英双语；允许代码注释与仅内部使用的调试/日志字符串。
+  - 后端 daemon 返回的 `ApiError { code, message, details }`：`message` 为英文开发者信息，GUI 显示时按 `code` 映射本地化文案并代入 `details` 参数；未收录的错误码回退显示 `message`。认证提示文本来自远端服务器的 `instruction/prompt` 属于远端内容原样显示（不翻译），周围标签/按钮本地化。
+  - 日期/时间/数字/相对时间可用 `Intl.DateTimeFormat`/`Intl.RelativeTimeFormat` 按当前 locale；终端内远端输出不翻译。
+  - 原生托盘菜单当前由 Rust 以固定中文文案构建（打开主窗口/新建会话/退出），不随 `ui.language` 动态重建。
+- 完整性门禁：无独立 `i18n:check` 脚本，也不使用 react-i18next；文本由自写 `i18n.ts` 的 `tr(lang, zh, en)` 提供。以 `npm run --prefix apps/gui build`（`tsc --noEmit` + Vite 构建）及中英文手工/CDP 冒烟检查为主，核心界面流程不得出现未翻译占位或 hardcode 混用；错误码映射与中英文案在前端同步维护。
+- 默认语言 zh-CN；切换后已打开的主窗口/观察窗口随配置同步重渲染，无需重启；终端菜单/对话框随前端更新。
 
 ---
 
@@ -358,7 +354,7 @@ interface TabModel {
 
 ### 8.8.1 系统托盘
 
-- 首个主窗口（`primary=true`）常驻托盘图标（Tauri tray-icon）；附加窗口与观察窗口不创建托盘。托盘菜单（随语言重建）：
+- 首个主窗口（`primary=true`）常驻托盘图标（Tauri tray-icon）；附加窗口与观察窗口不创建托盘。托盘菜单（当前原生菜单为固定中文文案：打开主窗口、新建会话、退出）：
   - **打开主窗口**：显示并聚焦主窗口（`show_main_window`，还原最小化/隐藏）。
   - **新建会话**：打开主窗口并弹出快速连接/新建会话入口（聚焦快速连接输入框；无主窗口则先创建）。
   - **退出**：真正退出当前主窗口进程（见 8.8.2）。
@@ -388,9 +384,9 @@ interface TabModel {
   - `config.tree.get` → `{ folders, profiles, localDefaults }`；
   - `config.folder.create/update/delete/move`；`config.profile.create/update/delete/duplicate/move`；
   - `config.settings.get/set`（允许 key 白名单：`ui.*`、`terminal.*`、`logging.*`、`local.*`、`daemon.log_level` 等）；
-  - `config.themes.list/save/delete`；`config.keymap.get/set`（07 文档）；`config.window_states.get/set`（存 `ui.window_states`）；变更后 daemon 广播 `config.changed`。
+  - `config.themes.list/save/delete`；`config.keymap.get/set`（07 文档）；`config.window_states.get/set`（SQLite `window_states` 表，按 `window_id` 保存停靠面板状态）；变更后 daemon 广播 `config.changed`。
   - 所有操作经 GUI 或 CLI 连接发送；仅本机当前用户 token 可访问；GUI 对配置可读写（与观察只读不同：配置属用户界面功能）。
-- 连接断开（daemon 崩溃/重启/管道断开）：`GuiBridge` 将事件通知所有窗口：顶部常驻警示条“后台服务连接已断开，正在重连…”；所有用户标签进入 `disconnected`（清空 sessionId，禁用输入/属性保存，保留错误遮罩），进行中的认证模态关闭并提示；观察窗口显示断线遮罩且不再重试旧会话（06/04 文档：daemon 重启后 Agent 会话全部丢失）。`GuiBridge` 指数退避重连（200ms→5s），成功后重新 `config.*` 拉取配置与会话列表；不恢复用户会话（SRV-06 无历史恢复），用户可对标签点击“重连”重建新会话或关闭标签。daemon 重启后若观察窗口仍打开，重新注册窗口并获取活跃 Agent 会话列表（通常为空）；不擅自清除用户手动关闭观察窗口的抑制状态（保持在 settings，06 文档）。
+- 连接断开（daemon 崩溃/重启/管道断开）：各窗口进程的 Rust IPC 桥接检测到连接断开后发送 `ipc:disconnected` 事件（不使用旧 `GuiBridge`）：主窗口显示常驻连接中断警示条（提供“重新连接”按钮），所有用户标签进入 `disconnected`（清空 sessionId、禁用输入/属性保存、保留错误遮罩），进行中的认证模态关闭并提示；观察窗口显示断线遮罩且不再重试旧会话（06/04 文档：daemon 重启后 Agent 会话全部丢失）。观察窗口自动指数退避重连（200ms→5s）；主窗口由用户点击“重新连接”触发 `reconnectIpc()` 手动重连，成功后重新 `config.*` 拉取配置与会话列表；不恢复用户会话（SRV-06 无历史恢复），用户可对标签点击“重连”重建新会话或关闭标签。daemon 重启后若观察窗口仍打开，重新注册窗口并获取活跃 Agent 会话列表（通常为空）；不擅自清除用户手动关闭观察窗口的抑制状态（保持在 settings，06 文档）。
 - 崩溃隔离：前端 React 错误边界捕获渲染异常，显示当前窗口错误面板与“重新加载窗口”按钮；正常路径要求无未捕获异常，错误边界仅兜底并显示错误 ID 与日志路径。重新加载会重建 Webview 并丢失前端 store，但 daemon 持有的用户会话不终止：重新加载后前端以同一 `window_id` 重发 `ui.window_opened`，daemon 在响应中返回该窗口仍拥有的用户会话列表，前端为每个会话重建标签并调用 `session.attach` 获取快照续流。
 
 ---
@@ -400,6 +396,9 @@ interface TabModel {
 `config.db` 中与 GUI 直接相关表（其余表见 10/11 文档；统一由 daemon `rshell-config` 管理，`PRAGMA user_version` 迁移）：
 
 ```sql
+CREATE TABLE window_states (
+  window_id TEXT PRIMARY KEY, state TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE TABLE folders (
   id TEXT PRIMARY KEY, parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
   name TEXT NOT NULL, sort_order INTEGER NOT NULL, is_default INTEGER NOT NULL DEFAULT 0,
@@ -417,13 +416,13 @@ CREATE TABLE themes (
 CREATE TABLE settings (
   key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
 );
--- ui.window_states / ui.theme_mode / ui.language / ui.close_to_tray / terminal.* / local.* / logging.* 等存于 settings.value(JSON)
+-- ui.theme_mode / ui.language / ui.close_to_tray / terminal.* / local.* / logging.* 等存于 settings.value(JSON)；窗口停靠状态存于 window_states 表，窗口几何存于 gui-state-main.json
 ```
 
 - 内置主题不落表（常量），主题表只存用户自定义主题；`config.themes.list` 合并内置+自定义并标明 `builtin`。
 - 设置键命名空间与默认值统一列在 12 文档配置清单；settings 只允许白名单 key，`config.settings.set` 做类型/范围校验（如 `ui.theme_mode ∈ light|dark|system`、`ui.language ∈ zh-CN|en-US`、`ui.close_to_tray: bool`）。
 - 所有写操作在事务中执行；文件夹移动禁止移动到自身或后代；默认文件夹受保护不可删除/重命名/移动（同一数据库最多一个 `is_default=1` 且必须位于根级，任何包含默认文件夹的级联删除都被拒绝）；删除普通文件夹会在同一事务内级联删除其全部子文件夹与 profiles（确认对话框明确显示数量），并清理被删 profile 的独占凭据引用（10 文档）；密钥与 known_hosts 不受影响；不维护最近连接记录。
-- 写入频率控制：窗口几何/面板拖拽防抖 300ms 写 `ui.window_states`；退出前 flush；防止频繁 SQLite 写入（由 daemon 串行队列写入）。
+- 写入频率控制：停靠面板拖拽/切换防抖 300ms 写 `window_states`（SQLite）；主窗口几何由 Rust 防抖写 `gui-state-main.json`；退出前 flush；防止频繁写入（配置表由 daemon 串行队列写入）。
 
 ---
 
@@ -460,5 +459,5 @@ CREATE TABLE settings (
 - **认证对话框**：密码错误→错误面板可读；密码/私钥口令保存到 CredMan 后免弹；keyboard-interactive 多提示/OTP 表单与取消；未知主机密钥展示 SHA256 并确认/取消；主机密钥变化阻止并展示新旧指纹、可从 known_hosts 管理器删除后重连；认证超时关闭模态并提示；多个会话同时认证按队列正确绑定；密码不出现在日志/store。
 - **断开/重连**：主动断开保留标签并重连；SSH 链路断开/daemon 被杀：标签置 disconnected + 警示条；GUI 自动重连 daemon 后不恢复旧会话；错误面板重试/编辑配置/关闭可用。
 - **本地终端**：菜单/工具栏/会话树三入口启动 PowerShell/cmd/WSL；**默认 PowerShell 显示提示符与命令输出正常（无提示符被过滤丢失）**；主窗口 primary 正常启动且无恢复会话时自动打开 PowerShell 标签，已有归属会话/附加窗口/观察窗口不自动创建，StrictMode 下不重复创建；默认配置编辑与自定义 local profile 持久化；起始目录不存在/Shell 缺失/WSL 缺失错误可读；本地会话 resize/交互/日志（若启用）正常；属性页不展示无关 SSH 字段。
-- **主题/i18n**：浅色/深色/跟随系统切换即时生效并重启保留；zh-CN↔en-US 切换全部界面文案、托盘菜单、错误提示、空态、tooltip 均翻译；`i18n:check` key 齐全；开发模式无缺失 key 日志；日期数字本地化；扫描组件无硬编码 CJK 文本（白名单外）。
+- **主题/i18n**：浅色/深色/跟随系统切换即时生效并重启保留；zh-CN↔en-US 切换主窗口与观察窗口文案、错误提示、空态、tooltip；原生托盘菜单当前固定中文；`npm run build` 通过；日期数字本地化；手工/CDP 冒烟无未翻译占位。
 - **托盘/退出**：托盘三项菜单（打开主窗口/新建会话/退出，无打开观察窗口入口）；close_to_tray=true 关闭最后可见窗口隐藏到托盘且用户会话继续；关闭其他窗口按规则销毁其会话；真正退出确认后用户会话全部断开、Agent 会话继续运行、再次启动 GUI 可重新观察 Agent 会话；close_to_tray=false 关闭最后窗口即退出；观察窗口关闭仅置抑制不影响任何会话；GUI 崩溃/被杀后 daemon 关闭其用户会话、Agent 会话不受影响；系统注销优雅清理。

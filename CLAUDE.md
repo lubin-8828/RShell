@@ -2,7 +2,7 @@
 
 ## 项目是什么
 
-RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标，Tauri 2 + React/TS/Ant Design/xterm.js + Rust）并提供面向 Agent 的可编程 CLI：后台 daemon 持有有状态交互式会话，CLI 通过本机 Named Pipe 创建/复用/操作会话，Agent 操作时自动弹出独立只读观察窗口；同时覆盖 SFTP、端口转发、密钥、known_hosts、快速命令/高亮/触发规则、Zmodem、打印、Xshell 会话导入、会话日志与工作区锁定。
+RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标，Tauri 2 + React/TS/Ant Design/xterm.js + Rust）并提供面向 Agent 的可编程 CLI：后台 daemon 持有有状态交互式会话，CLI 通过本机 Named Pipe 创建/复用/操作会话，Agent 操作时自动弹出独立只读观察窗口；同时覆盖 SFTP、密钥、known_hosts、快速命令/高亮/触发规则、Zmodem、Xshell 会话导入、会话日志与工作区锁定。
 
 ## 设计文档位置
 
@@ -10,7 +10,7 @@ RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标�
 
 本项目已按规则 4 树状拆分，根文档保持全局约定与导航索引，模块级详细设计（按功能粒度）位于 `docs/design/`：
 
-- 需求基线：`docs/REQUIREMENTS.md`（82 条需求，v1.5）
+- 需求基线：`docs/REQUIREMENTS.md`（82 条需求，v1.6）
 - 追踪矩阵：`docs/design/00-requirements-traceability.md`（82 条需求 ↔ 设计章节 ↔ 测试）
 - 架构与后台服务：`docs/design/01-architecture-and-daemon.md`
 - IPC 协议、角色与安全：`docs/design/02-ipc-protocol-and-security.md`
@@ -20,7 +20,7 @@ RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标�
 - Agent 观察窗口（只读页签）：`docs/design/06-agent-observer-window.md`
 - 终端引擎、渲染与输入：`docs/design/07-terminal-and-rendering.md`
 - GUI 主窗口、会话管理与桌面集成：`docs/design/08-gui-shell-and-profiles.md`
-- SFTP 与端口转发：`docs/design/09-sftp.md`
+- SFTP 文件管理：`docs/design/09-sftp.md`
 - 密钥、凭据、known_hosts 与工作区锁定：`docs/design/10-profiles-keys-credentials-lock.md`
 - 终端工具、会话导入与日志：`docs/design/11-terminal-tools.md`
 - 非功能、打包发布与测试验收：`docs/design/12-packaging-nfr-testing.md`
@@ -65,7 +65,7 @@ RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标�
 - **当前阶段**：M0–M4 已实现并交付（Rust workspace `crates/rshell-*`、`apps/gui`、安装器与测试文档 `docs/tests/M0`–`M4`）；维护的 Agent skill 位于 `skills/rshell/SKILL.md`，随安装器安装到用户选择的 Agent skills 目录（PI Agent、Claude Code 或自定义目录）。动手前先读 `DESIGN.md` + `02-ipc-protocol-and-security.md` + 对应功能文档。
 - **Skill 维护**：`skills/rshell/SKILL.md` 是面向 Agent 的权威使用说明；任何影响 CLI/安装/能力边界的改动都必须按规则 5 同步更新该文件，并更新 `docs/tests/M4-test-cases.md` 的安装验证记录。
 - **文档校验（当前即可运行）**：`node scripts/check-traceability.mjs`（校验 82 个需求 ID 在 REQUIREMENTS 与 00 矩阵一一对应、矩阵每行有设计与验证列、全部 Markdown 相对链接存在、旧命名/旧路径扫描）；任何文档改动后必须运行并通过。
-- **目标平台与工具链**：仅 Windows x64（Win10 1909+/Win11）；Rust stable（建议 1.96+）、Node.js 24+、pnpm 11+、WebView2 Evergreen；Tauri 2 + React/TS/Ant Design/xterm.js；核心 Rust（tokio/russh/russh-sftp/ssh-key/portable-pty/alacritty_terminal/encoding_rs/rusqlite 等，以锁定版本为准）。无需管理员权限，默认安装到 `%LOCALAPPDATA%\Programs\RShell`（安装向导可选择其他目录，并将所选目录自动加入用户 PATH）。
+- **目标平台与工具链**：仅 Windows x64（Win10 1909+/Win11）；Rust stable（建议 1.96+）、Node.js 24+、npm、WebView2 Evergreen；Tauri 2 + React/TS/Ant Design 6/xterm.js；核心 Rust（tokio/russh/russh-sftp/ssh-key/portable-pty/alacritty_terminal/encoding_rs/rusqlite 等，以锁定版本为准）。无需管理员权限，默认安装到 `%LOCALAPPDATA%\Programs\RShell`（安装向导可选择其他目录，并将所选目录自动加入用户 PATH）。
 - **验证命令**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets`、`cargo test --workspace`、`npm run --prefix apps/gui build`、`node scripts/check-traceability.mjs`；发布构建使用 `scripts/build-release.ps1 -Version <ver>`；完整套件/性能基准/CI 门禁见 `docs/design/12-packaging-nfr-testing.md` §12.9。
 - **关键注意**：
   - 所有操作/事件/权限/认证字段以 `docs/design/02-ipc-protocol-and-security.md` 为准（认证 canonical：`auth.prompt {request_id, kind, ...}`、`auth.answer {request_id, answers[]}`、`auth.cancel {request_id}`、`hostkey.confirm {request_id, host, port, key_type, fingerprint_sha256, known:false, hop_index?}`、`hostkey.reply {request_id, accept}`）；不得复活旧名（`flow_id`、`credentials.set`、`observer.window_*`、`forward.*` 等）。

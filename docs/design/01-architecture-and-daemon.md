@@ -66,7 +66,6 @@ RShell 同时服务两类使用者：
 ```text
 RShell/
 ├── Cargo.toml                         # workspace: resolver=2, 统一 lint/profile
-├── package.json / pnpm-workspace.yaml  # 前端工作区
 ├── crates/
 │   ├── rshell-types/                  # 共享数据结构、错误码、ID、常量、配置模型（无 I/O）
 │   ├── rshell-proto/                  # Named Pipe 传输、JSONL 编解码、帧大小限制、token/ACL
@@ -80,10 +79,11 @@ RShell/
 │   └── rshell-cli/                    # bin: rshell；参数解析、daemon 自动拉起、输出/JSON 格式化
 ├── apps/
 │   └── gui/
-│       ├── src-tauri/                 # package rshell-gui；Tauri 2 命令/事件桥、窗口管理、托盘
-│       ├── src/                       # React + TS + Ant Design + xterm.js 前端
-│       ├── index.html                 # 主窗口入口
-│       ├── observer.html              # 观察窗口入口（同一 Vite 应用多入口）
+│       ├── package.json               # 前端依赖与脚本（npm run build = tsc --noEmit + vite build）
+│       ├── package-lock.json          # 前端依赖锁定（npm）
+│       ├── index.html                 # 唯一前端入口（按窗口模式路由主窗口/观察窗口）
+│       ├── src-tauri/                 # package rshell-gui；main.rs：Tauri 2 命令/事件桥、多进程窗口、托盘
+│       ├── src/                       # React + TS + Ant Design 6 + xterm.js 前端
 │       └── ...
 ├── docs/
 │   ├── REQUIREMENTS.md                # 需求权威
@@ -91,8 +91,10 @@ RShell/
 ├── installer/                         # NSIS 脚本与安装资源（图标、清单）
 ├── DESIGN.md
 ├── CLAUDE.md
-└── tests/                             # 跨 crate 集成/E2E 测试夹具与脚本
+└── scripts/                           # check-traceability.mjs、build-release.ps1、make-icons.ps1
 ```
+
+当前仓库无根 `tests/` 目录；Rust 测试位于各 crate 内，跨 crate 夹具/脚本按需创建。
 
 依赖方向（禁止环依赖）：
 
@@ -117,7 +119,7 @@ rshell-gui(src-tauri) → rshell-types, rshell-proto（GUI bridge 只做 IPC 客
 | 领域 | 选型 | 理由 |
 | --- | --- | --- |
 | GUI 外壳 | Tauri 2（WebView2） | 体量小、Windows 原生 WebView2 自带 Chromium 内核、系统托盘/多窗口/权限模型成熟，满足 Windows-only 与本机安全要求 |
-| 前端 | React + TypeScript + Ant Design 5 + xterm.js（`@xterm/xterm` 及 fit/search/web-links 等官方 addon） | xterm.js 是成熟终端渲染器，Ant Design 覆盖会话管理表单/表格/树/对话框 |
+| 前端 | React 19 + TypeScript + Ant Design 6 + xterm.js（`@xterm/xterm` 及 fit/search/web-links 等官方 addon） | xterm.js 是成熟终端渲染器，Ant Design 覆盖会话管理表单/表格/树/对话框 |
 | 异步运行时 | Tokio | SSH、PTY、管道、定时器统一异步模型 |
 | SSH | `russh` + `russh-sftp` + `ssh-key`，辅以自有 PPK/agent/代理/跳板实现 | 纯 Rust、异步、支持直接 TCP/IP 通道与自定义认证，便于实现跳板与 SFTP 复用同一连接 |
 | 影子终端 | `alacritty_terminal`（Term/Grid + vte）+ 自有 OSC 标记拦截、文本/ANSI 提取与快照序列化 | 经过大规模验证的 VT 状态机，支持完整回滚与字符属性，适合 daemon 侧 capture/wait/快照 |
@@ -128,10 +130,10 @@ rshell-gui(src-tauri) → rshell-types, rshell-proto（GUI bridge 只做 IPC 客
 | 终端编码 | `encoding_rs` 增量解码/编码 | 支持 GBK/GB18030/Big5/Shift_JIS/UTF-16LE 等且流式无截断 |
 | CLI | `clap` v4 + 手写 JSON 输出层 | 参数校验、帮助生成与稳定退出码控制 |
 | 日志 | `tracing` + `tracing-appender`（按大小/日期轮转） | 结构化诊断，脱敏字段 |
-| 前端编辑器 | CodeMirror 6（内置 SFTP 编辑器）、i18next、Zustand、`@dnd-kit` | 满足文本编辑、i18n、状态管理、会话树拖拽 |
+| 前端界面 | React 19 + TypeScript + Ant Design 6 + xterm.js；自写 `i18n.ts`、React state 状态管理、原生 Pointer 拖拽 | 满足终端/管理界面、双语文本与交互；无额外编辑器框架 |
 | 安装 | Tauri NSIS（每用户安装）+ WebView2 检测 | 无需管理员，覆盖 Win10 1909+/Win11 |
 
-具体 crate 版本在实现时锁定于 `Cargo.lock`/`pnpm-lock.yaml`；新增依赖需评估维护活跃度、许可证与安全公告，核心路径优先纯 Rust 实现（见 NFR-06）。
+具体 crate 版本在运行时锁定于 `Cargo.lock`/`apps/gui/package-lock.json`；新增依赖需评估维护活跃度、许可证与安全公告，核心路径优先纯 Rust 实现（见 NFR-06）。
 
 ## 1.5 rshelld 后台服务职责与生命周期
 
@@ -200,7 +202,7 @@ rshell-gui(src-tauri) → rshell-types, rshell-proto（GUI bridge 只做 IPC 客
 
 | crate / 模块 | 负责 | 不负责 |
 | --- | --- | --- |
-| `rshell-types` | 需求中所有跨进程/跨模块结构体：会话元数据、订阅事件、RunResult、ForwardRule、Profile、工具规则、错误码枚举、ID 生成约定、路径/常量 | I/O、tokio、Windows API |
+| `rshell-types` | 需求中所有跨进程/跨模块结构体：会话元数据、订阅事件、RunResult、Profile、工具规则、错误码枚举、ID 生成约定、路径/常量 | I/O、tokio、Windows API |
 | `rshell-proto` | pipe 名称规则、token 文件读取/写入、帧编解码（≤16 MiB）、请求/响应/事件信封、客户端连接辅助（连接、重连、请求 id 匹配）、服务端 ACL/单实例管道辅助 | 业务 op 语义 |
 | `rshell-terminal` | 影子终端封装、OSC 6973 标记拦截、增量编码解码、文本/ANSI 提取、快照分块序列化、尺寸/模式暴露 | SSH/PTY/GUI |
 | `rshell-ssh` | 直连/代理/跳板连接链、认证方法、known_hosts 校验回调、PTY channel、SFTP subsystem、ssh-agent/证书、keepalive | 会话生命周期、终端缓冲 |

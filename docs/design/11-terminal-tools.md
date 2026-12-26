@@ -19,7 +19,7 @@
 | 会话日志（TOOL-08） | 仅用户会话（SSH 用户/本地）；Agent 不记录 | daemon 日志写入任务 | 旁路复制输出，不阻塞终端 |
 
 - 统一限制：所有规则/命令由 GUI 连接管理，daemon 校验长度/数量/正则（Rust `regex` crate，线性时间，模式 ≤ 512 字符、编译大小上限 64 KiB，禁止回溯灾难）；所有发送/触发仅在 `owner=gui` 的用户会话生效；Agent 会话（`owner=cli`）权限矩阵（02 第 2.6 节）拒绝 GUI 的 `session.input`/`tools`/写入类操作，而且触发/Zmodem/日志引擎在 Agent 会话上根本不挂载（双保险，OBS-03/TOOL-03/TOOL-08）。
-- 观察窗口 `observer.html` 不渲染快速命令栏、触发规则管理，仅保留滚动/复制/搜索（OBS-04）；观察窗口不加载快速命令栏组件。
+- 观察窗口（同一前端入口按启动模式路由到 ObserverApp）不渲染快速命令栏、触发规则管理，仅保留滚动/复制/搜索（OBS-04）；观察窗口不加载快速命令栏组件。
 - 持久化表（SQLite，归属 08 文档配置库；以 12 文档配置清单/表结构为准）：`quick_command_groups`、`quick_commands`、`highlight_rules`、`trigger_rules`；全局/会话作用域字段 `scope`（`global` / `profile` + `profile_id`）。规则与快速命令变更经 `config.changed` 事件通知所有窗口。
 
 ---
@@ -87,19 +87,19 @@ CREATE TABLE highlight_rules (
 ```
 
 - 校验：颜色必须 `#RRGGBB`（alpha 不允许）；至少 foreground/background/bold 之一；关键词按字面；正则保存前用 `regex` crate 编译（`RegexBuilder` 大小/DFA 限制），非法正则返回 `INVALID_ARGUMENT` 含位置；数量 ≤ 200 条、每会话生效规则（global+profile）≤ 200；正则允许可匹配空串的表达式，但零长度匹配不产生高亮区间（直接过滤）。
-- 作用域：global 规则应用于所有用户交互会话；profile 规则仅对应会话。启停/排序仅影响显示优先级；按 `sort_order` 从小到大，**首个覆盖某单元格的规则生效**（不叠加；同一文本命中多规则时优先级高者胜），文档与测试明确。规则只作用于屏幕显示，不改输出流。
+- 作用域：global 规则应用于所有用户交互会话；profile 规则仅对应会话。启停/排序仅影响显示顺序；按 `sort_order` 从小到大依次匹配并注册装饰，**当前实现不做单元格级互斥**，重叠区段由后注册的装饰绘制在上层（以后绘制颜色为准，不修改底层文本）。规则只作用于屏幕显示，不改输出流。
 
 ### 11.3.2 渲染集成（显示层实现）
 
 - 为什么在显示层做：高亮必须“不修改输出流、capture 或日志”，且不得破坏 ANSI 样式、光标、宽字符与 alt screen。daemon 的影子终端/输出事件/编码/capture/日志不感知高亮规则（daemon 仅存规则 CRUD，不参与渲染）。终端输出写入 xterm.js 后，由 GUI 依据 xterm 缓冲区的可见行做装饰渲染。
-- 匹配管线：`src-tauri` 的 GuiBridge 提供 Tauri 白名单命令 `highlight_match { rows: [{ y, text }], rules: [{ id, pattern, is_regex, case_sensitive }] }`（Rust `regex`/字面匹配，线性时间防 ReDoS），返回每条 row 的 `[{ y, start_col, end_col, rule_id }]`；前端在 Tauri 侧编译缓存规则（规则变化时重建），匹配在 `spawn_blocking`/独立任务中执行，不阻塞 Webview 主线程；批量传输仅包含当前视口及其上下文行，不以整屏流式逐字节匹配。
-- 流程：前端在终端输出/滚动/尺寸变化后以 ≤50ms 节流收集需要重算的行（可见行 + 需要时回滚附近行）；用 xterm.js 缓冲区 API 读取行文本（cell → 字符；宽字符按单元格列宽映射 start/end）；调用 `highlight_match`；对返回区间使用 xterm.js `registerDecoration`（背景色/前景色叠层与加粗层；若无对应 xterm 能力则以受控 DOM overlay 按字符格尺寸对齐实现，见 07 文档渲染层）绘制；保留原 ANSI 样式作为底层，装饰仅覆盖颜色/字重（粗体层使用 `font-weight` 或重绘；不修改文本与光标位置）。匹配范围：可见视口与当前终端缓冲中最多最近 10,000 行（与回滚设置一致），初始历史行按滚动/空闲分帧计算（每帧最多 2000 行），避免一次性阻塞；滚动时光栅化最新视口。行文本不含 ANSI 序列（缓冲区已是解析后的字符与宽度），跨行换行只对单行匹配（不跨 W-line；关键词/正则默认按逻辑行/BufferLine 匹配）；alt screen 每屏独立匹配，切回主屏重算；clear/清空缓冲清除装饰。
-- 兼容：宽字符（CJK 对齐到单元格列）、emoji 宽字符由 xterm 缓冲区 cell 宽度决定；正则按 Unicode `(?u)` 默认；大小写不敏感用 `(?i)` 或 `case_insensitive` 构建器；颜色对浅色/深色主题均按用户配置，不做自动对比调整。性能：规则数量大时只对可见行实时匹配；每帧匹配总耗时目标 ≤16ms，超时丢弃旧请求（只应用最新一次结果，带递增 request id 防乱序覆盖）。
+- 匹配管线：高亮完全在 GUI 前端 `apps/gui/src/terminal.ts` 执行，不经过旧 `GuiBridge`，也不调用 Tauri `highlight_match` 白名单命令。daemon 负责规则 CRUD 与 `config.changed` 同步，另提供 `highlight.match` RPC 供单行匹配/测试/管理页预览（当前终端渲染管线不调用）。前端 `setHighlightRules(rules)` 缓存启用规则；`scheduleHighlights()` 用 **150ms debounce**（同一时刻只保留一个定时器）；`refreshHighlights()` 先释放旧 marker/decoration，再遍历 xterm `buffer.active` 最近最多 **2000 行**，用浏览器端 JS `RegExp`（关键词字面转义，按 `caseSensitive` 使用 `g`/`gi`）匹配每条启用规则；每条规则每行最多 50 次匹配，跳过零长度匹配。匹配结果用 `term.registerMarker(y - curAbs)` + `term.registerDecoration({ marker, x, width, foregroundColor, backgroundColor, layer: "top" })` 绘制；颜色仅来自规则，当前未设置 `bold` 装饰样式。
+- 流程与触发：在终端输出写入（`writeData`）、高亮规则更新（`setHighlightRules`）、清屏/清回滚（`clearScrollbackShown`）后调度重算；重算时清空旧装饰再按最近 2000 行重建。行文本用 `BufferLine.translateToString(true)` 读取（不含 ANSI 序列），按单行匹配（不跨行）；宽字符/emoji 位置目前按 JS 字符串索引与长度映射到单元格（存在宽字符列对齐偏差时需后续修正）；`registerDecoration` 不可用时静默跳过。alt screen/clear 后按 active buffer 重建或清空装饰。无独立滚动分帧、无 request id，规则量大或历史很长时由 150ms debounce 合并刷新。
+- 兼容与性能：高亮不修改输出流、影子终端、capture 或日志；颜色按规则配置，不自动适配主题对比度；当前渲染性能边界为最近 2000 行 × 全部启用规则 × 150ms debounce（每条每行最多 50 次匹配），未实现分帧与每帧 16ms 硬保证；后续若需 10k 行/分帧优化再扩展。
 - 不改数据流验证：高亮开启/关闭前后，`capture` 文本、日志文件字节、`observer` 输出事件、影子终端内容完全一致（自动化对比）；ANSI 样式测试（彩色文本中命中关键词只改匹配片段颜色，其余文本保持原色/属性）。
 
 ### 11.3.3 管理界面与协议
 
-- 入口：工具 > 规则中心 > 高亮规则页签（或设置内）；列表列：启用勾选、名称、匹配（关键词/正则标记）、前景/背景色块、加粗、作用域（全局/会话名）、排序按钮/拖拽；操作：新建/编辑/删除/复制、启停、排序；编辑器：名称、类型（关键词/正则）、模式、大小写敏感、前景/背景颜色选择（含“无”清除）、加粗勾选、作用域（全局或选择会话 profile）、启用；保存时 daemon 校验正则并返回错误；实时预览：前端可用内置示例文本调用 `highlight_match` 预览（可选，不依赖真实终端）。
+- 入口：工具 > 规则中心 > 高亮规则页签（或设置内）；列表列：启用勾选、名称、匹配（关键词/正则标记）、前景/背景色块、加粗、作用域（全局/会话名）、排序按钮/拖拽；操作：新建/编辑/删除/复制、启停、排序；编辑器：名称、类型（关键词/正则）、模式、大小写敏感、前景/背景颜色选择（含“无”清除）、加粗勾选、作用域（全局或选择会话 profile）、启用；保存时 daemon 校验正则并返回错误；实时预览：管理页可调用 daemon `highlight.match` 对示例文本预览（可选，不依赖真实终端，当前终端渲染不经过该 RPC）。
 - 协议 `highlight.list/create/update/delete/reorder`（GUI 仅；请求/返回与表字段对应；profile 作用域校验 profile 存在；修改后 daemon 广播 `config.changed { scope: "highlight" }`，各窗口刷新规则并清除旧装饰重新匹配）。
 - 测试：关键词/正则/大小写/颜色/加粗/无背景等组合；多规则优先级与重叠；启停/排序；全局与 profile 隔离；ANSI 彩色文本、CJK 宽字符、alt screen、回滚滚动/搜索高亮共存（搜索高亮独立层，不与规则冲突）；规则变化即时重绘；高亮前后 capture/日志/shadow 一致；非法正则/颜色/超长/超量拒绝；性能测试 200 规则×10k 行滚动无明显卡顿。
 
@@ -218,7 +218,7 @@ CREATE TABLE trigger_rules (
 ### 11.6.2 `.xsh` 解析适配层与字段映射
 
 - **格式适配层**（`xshell_import` 模块）：Xshell 各版本 `.xsh` 文件为文本型 INI 风格配置（不同版本/语言键名可能略有差异；以真实样本回归为准）。解析：检测编码（UTF-16LE BOM、UTF-8 BOM、UTF-8、回退 UTF-16LE/GBK 启发式）、去除 NUL 填充（若存在）、逐行解析 `[SECTION]` 与 `Key=Value`（大小写不敏感、保留值中 `=`、支持引号去除、忽略空行/注释 `;`/`#`）、支持重复键（后者覆盖前者或收集列表）；保留未知节/键到 `unmapped` 报告摘要。若文件含二进制头/无法解析为 INI → 失败 `PARSE_ERROR`（不尝试解密/猜测二进制）；绝不执行/解密任何加密字段；不修改源文件。
-- **映射表**（键名以样本夹具校准，下列为基准映射与别名；找不到的字段跳过并在报告 warning 记录，不影响文件成功导入）。**版本化夹具**：仓库 `tests/fixtures/xshell/` 保存合法/加密密码/UTF-16/中文/隧道/不支持协议等真实导出样本（脱敏：主机名/用户名替换，密码保留密文格式），映射表随样本调整，每次实现/变更必须通过夹具黄金测试；产品验收用 Xshell 真实导出的 `.xsh` 样本验证。
+- **映射表**（键名以样本夹具校准，下列为基准映射与别名；找不到的字段跳过并在报告 warning 记录，不影响文件成功导入）。**版本化夹具（按需引入）**：计划在 `tests/fixtures/xshell/` 保存合法/加密密码/UTF-16/中文/隧道/不支持协议等导出样本（脱敏：主机名/用户名替换，密码保留密文格式），映射表随样本调整；当前仓库未内置该目录，产品验收使用外部/真实 Xshell 导出样本验证。
 
 | RShell 字段（08 文档 `SessionProfile`） | Xshell `.xsh` 来源（基准键/别名，大小写不敏感） | 映射规则 / 限制 |
 | --- | --- | --- |

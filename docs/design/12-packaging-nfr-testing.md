@@ -235,7 +235,7 @@
 | `ui.theme_mode` | `system` | `light\|dark\|system`（08） |
 | `ui.language` | `zh-CN` | `zh-CN\|en-US`（08） |
 | `ui.close_to_tray` | `true` | 主窗口关闭按钮最小化到托盘（08） |
-| `ui.window_states` | 空/默认布局 | 每窗口几何与停靠面板状态（08） |
+| （无 `ui.window_states` 设置键） | — | 停靠面板状态存 SQLite `window_states` 表，主窗口几何存 `gui-state-main.json`（08） |
 | `terminal.scrollback` | `10000` | 每会话可覆盖；`0` 关闭回滚（07/REQUIREMENTS TERM-02） |
 | `terminal.encoding` | `utf-8` | 支持 utf-8/gbk/gb18030/gb2312/big5/shift_jis/utf-16le |
 | `terminal.pasteProtection` | `multiline` | `always\|multiline\|off`（07） |
@@ -438,7 +438,7 @@
 | `IT-OBS` | 集成 | observer.subscribe 快照+续流连续性、只读拒绝全部写操作、关闭/重开、抑制持久化、自动弹窗与冷却、无图形降级、观察页签移除；GUI 侧用 mock/真实 GUI | PR/夜间 |
 | `IT-SFTP` | 集成 | SFTP 树状浏览器懒加载/刷新/路径定位、右键菜单（上传/下载/编辑/重命名/删除/权限/新建目录）、拖拽上传、传输状态区（加高/滚动条/仅进行中与失败/成功自动清除/失败手动清除）、冲突/取消/大文件(>1GB 流式)/编辑器编码/外部修改/重连 | 夜间 |
 | `IT-TOOLS` | 集成 | quickcmd/highlight/trigger/日志（模板/编码/溢出/失败）/Zmodem（Linux 容器 lrzsz）/Xshell 导入（fixtures）/工作区锁定流程 | 夜间/手工 |
-| `IT-GUI` | 前端 + E2E | Vitest + Testing Library 测 store/校验/错误映射/i18n/只读视图；关键流程用 `tauri-driver`/WebdriverIO 自动化（连接、观察只读、标签/窗口、锁定、托盘退出语义）；原生对话框/托盘交互为手工清单 | PR（单测）/夜间 + 手工 |
+| `IT-GUI` | 前端 + E2E | 无独立前端单测脚本；以 `npm run --prefix apps/gui build`（`tsc --noEmit` + Vite）验证类型与构建；关键流程用 WebView2 CDP 自动化 + Rust/CLI 测试（连接、观察只读、标签/窗口、锁定、托盘退出语义）；原生对话框/托盘交互为手工清单 | PR（构建）/发布前手工 |
 | `PERF-01..05` | 性能 | 12.2 指标与基准脚本 | 专用参考机，发布前 |
 | `SOAK-24H` | 稳定性 | 12.3.3 24h 负载与采样 | 每周夜间 + 发布前 |
 | `SEC-01..` | 安全 | 12.4.2 清单；畸形输入/fuzz（PPK/known_hosts/.xsh/JSONL） | PR 基础项 + 夜间 fuzz |
@@ -446,9 +446,9 @@
 
 约定：
 
-- Rust 单测、集成测试放对应 crate/tests 目录；跨 crate 集成与夹具放 `tests/`；协议 golden 样本与 mock 服务端放 `tests/fixtures/`；Xshell 样本放 `tests/fixtures/xshell/`；测试用密钥/主机密钥由测试运行时生成，不入库真实凭据。
+- Rust 单测/集成测试放对应 crate（`#[cfg(test)]` 或 crate `tests/`）；当前仓库无根 `tests/`、`tests/fixtures/` 目录，协议 golden、Xshell/终端样本等夹具按需引入 `tests/fixtures/`；未入库夹具的验收项以手工/外部环境执行并记录证据；测试用密钥/主机密钥由测试运行时生成，不入库真实凭据。
 - 外部依赖夹具：Docker/Linux 容器运行 OpenSSH（含 SFTP subsystem 与 lrzsz）用于 bash/zsh/dash、SFTP、Zmodem 测试；Windows runner 本地测试 ConPTY PowerShell/cmd/WSL（WSL 不可用则标记跳过并记录原因，不作为通过依据）。代理/跳板使用仓库内测试夹具（HTTP CONNECT/SOCKS）。
-- 前端单测（Vitest）覆盖：配置表单校验、错误码/i18n 映射、只读视图禁输入/无粘贴入口、认证对话框 schema 渲染、布局持久化；E2E 覆盖关键验收场景，尽量用 data-testid 稳定定位；原生文件对话框/托盘交互列入手工验收清单。
+- 前端无独立 Vitest/Jest 单测脚本；以 `tsc --noEmit` + Vite 构建 + WebView2 CDP/手工清单覆盖配置表单校验、错误码/i18n 映射、只读视图禁输入/无粘贴入口、认证对话框、布局持久化等关键验收场景，尽量用稳定选择器定位；原生文件对话框/托盘交互列入手工验收清单。
 - 缺陷回归：每个修复的 bug 必须新增/更新对应测试；测试无法自动化的须在追踪矩阵/验收报告记录手工步骤与证据。
 
 ### 12.9.2 CI 门禁（NFR-06）
@@ -459,20 +459,18 @@
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-pnpm -C apps/gui typecheck
-pnpm -C apps/gui lint
-pnpm -C apps/gui test
-node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 78 IDs 与 00 矩阵一一对应、文档链接存在
+npm --prefix apps/gui run build        # tsc --noEmit + vite build；前端无独立 lint/test 脚本
+node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 82 IDs 与 00 矩阵一一对应、文档链接存在
 ```
 
 - CI 平台：Windows runner（`windows-latest`）执行构建、单测、集成、安装包构建与安装/卸载冒烟；Linux 容器仅用于 SSH/SFTP/Zmodem 夹具；`cargo audit` 与前端审计作为定时/发布检查（失败需评估记录，不静默忽略）。
 - 强制门禁：fmt、clippy（无 warning）、类型检查、lint、单测/协议/角色矩阵、核心集成（IT-SSH/IT-SESSION-CLI/IT-OBS 关键用例）、安装包构建成功；Nightly：完整集成、性能、24h 稳定性按周、fuzz。
-- 发布门禁：全部 CI 绿 + 性能基准达标/无未解释劣化 + SEC 清单通过 + 兼容性矩阵 + 手工验收关键场景 + 需求追踪矩阵 78/78 有设计与测试/验收入口 + CHANGELOG 更新。
+- 发布门禁：全部 CI 绿 + 性能基准达标/无未解释劣化 + SEC 清单通过 + 兼容性矩阵 + 手工验收关键场景 + 需求追踪矩阵 82/82 有设计与测试/验收入口 + CHANGELOG 更新。
 - 不滥用 `unsafe`/`unwrap`（NFR-06）：IPC 边界/解析/用户输入路径禁止 `unwrap`/`expect`（除启动期不可恢复且会记录日志的初始化）；`unsafe` 仅限受控 Windows API 封装并经安全注释与审查。
 
 ### 12.9.3 验收矩阵与里程碑
 
-- 需求级映射见 [`00-requirements-traceability.md`](./00-requirements-traceability.md)：78/78 每条需求列出设计章节与对应测试套件/验收方式；没有测试或验收入口的需求不得标为完成。
+- 需求级映射见 [`00-requirements-traceability.md`](./00-requirements-traceability.md)：82/82 每条需求列出设计章节与对应测试套件/验收方式；没有测试或验收入口的需求不得标为完成。
 - 里程碑验收按 `REQUIREMENTS.md` 的 M0–M4 推进；M4 必须完成全部需求回归与 `GEN-03` 全量覆盖确认（允许分期实现，但任何需求不得永久标为不支持）。
 - 关键验收场景（与 REQUIREMENTS §4 一致，M4 必须逐项有自动化或手工证据）：
   1. **Agent 无头主链路**：`rshell new` 自动拉起 daemon 并登录（不弹窗/静默）→ `run` 返回正确退出码与输出 → 复用同一会话不再登录 → `send/capture/wait` 驱动 vim/sudo/top/REPL → `kill`/TTL 后资源释放且无历史、daemon 内存无会话残留。
@@ -491,7 +489,7 @@ node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 78 IDs 与 00 矩阵
 - **发布检查清单**：
   1. 版本号/CHANGELOG/依赖锁定更新；`cargo audit`、前端审计记录。
   2. CI 全绿、性能基准通过并归档、SEC 清单通过、SOAK 连续 2 次通过、兼容性矩阵通过。
-  3. 追踪矩阵校验 78/78；Requirement → 设计 → 测试链接可追溯；无过期/旧操作名/坏链接。
+  3. 追踪矩阵校验 82/82；Requirement → 设计 → 测试链接可追溯；无过期/旧操作名/坏链接。
   4. 干净虚拟机安装→使用→升级→卸载全流程；WebView2 缺失场景；保留/删除数据卸载两条路径均验证。
   5. 归档安装包哈希、测试/基准报告、验收签字。
 - **不支持的变更**：不删除或静默改变已发布错误码语义；不默认降级安全策略（主机密钥严格、观察者只读、凭据不落明文）；不引入管理员权限要求或远程内容加载（除非修订需求与安全评审）。

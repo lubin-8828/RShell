@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | `ObserverCoordinator` | `rshelld`（`rshell-core::observer`） | 维护抑制状态、观察窗口打开状态、自动拉起/冷却、向 GUI 推送页签增删、处理 `ui.show_session`/`ui.observer_opened`/`ui.observer_closed` 与 `ui.command` |
 | `ObserverSubscription` | `rshelld`（`SessionActor` 内） | 只读订阅：快照生成、实时事件流、独立有界队列与背压（02 第 2.5 节） |
-| `observer.html` 入口与窗口 | `rshell-gui`（Tauri） | label=`observer` 的独立 WebviewWindow；页签栏、只读终端、搜索栏、本地右键菜单、提示 Toast |
+| `ObserverApp` 观察窗口入口与窗口 | `rshell-gui`（Tauri） | 复用唯一前端入口 `index.html`（`main.tsx` 按启动模式路由到 `ObserverApp`）；label=`observer` 的独立 WebviewWindow；页签栏、只读终端、搜索栏、本地右键菜单、提示 Toast |
 | `ReadOnlyTerminal` | `rshell-gui` 前端 | 封装 xterm.js：`disableStdin`、输入/粘贴/拖放/鼠标上报过滤、快照写入与续流、本地滚动/选择/搜索 |
 | `ObserverClient` | `rshell-gui` 前端 IPC 桥 | GUI 连接上的 `observer.subscribe/unsubscribe`、`ui.observer_opened/closed` 事件处理、断线重连与重订阅 |
 
@@ -28,7 +28,7 @@
 
 ### 6.2.1 窗口属性
 
-- 独立顶层窗口（无父窗口），独立进程 `rshell-gui.exe --observer`，label `observer`，标题 `RShell 观察窗口`（i18n）；**启动即全屏展示**（无边框全屏覆盖整个显示器）；按 **F11** 可在全屏与窗口模式之间切换（窗口模式保留最小 800×500；F11 是本地窗口切换，不发送 IPC、不改变会话 PTY 尺寸）；观察窗口不读取/保存普通窗口几何（不读写 `gui-state.json`，`--bounds` 不作用于观察窗口），每次启动/重开均默认全屏。
+- 独立顶层窗口（无父窗口），独立进程 `rshell-gui.exe --observer`，label `observer`，标题 `RShell 观察窗口`（i18n）；**启动即全屏展示**（覆盖整个显示器）；按 **F11** 可在全屏与窗口模式之间切换（窗口模式保留最小 800×500；F11 是本地窗口切换，不发送 IPC、不改变会话 PTY 尺寸）；观察窗口不读取/保存主窗口几何文件 `gui-state-main.json`（不读写旧 `gui-state.json`，`--bounds` 不作用于观察窗口），每次启动/重开均默认全屏。
 - 窗口工具栏：只读徽标（锁图标 +“只读观察”）、页签栏、搜索按钮；**无输入框、无发送按钮、无快捷命令栏、无 SFTP/日志入口**。主窗口的快速命令/触发规则/高亮（用户会话工具）不出现在观察窗口。
 - 启动参数：`rshell-gui.exe --observer [--focus-session <id|name>]` —— 启动后直接显示观察窗口（主窗口不显示）；`--focus-session` 在加载完活跃会话页签后选中对应页签。仅 daemon 自动拉起（首次/抑制已解除的新 Agent 会话）或 CLI 显式 `--show`/`rshell show`（`ui.show_session`）可打开观察窗口；用户主窗口的工具栏、菜单、托盘均不提供“观察窗口”入口。
 - 自动拉起失败（无图形环境、spawn 失败、连接超时 5s）只写 daemon 日志并在 60s 冷却期内不再尝试自动拉起；对 CLI 保持静默（OBS-06、CLI-10）。显式 `rshell show` 不受冷却限制，失败返回 `GUI_UNAVAILABLE`（CLI-11、05 第 5.6.7 节）。
@@ -150,13 +150,13 @@
 
 ## 6.6 前端结构与交互细节
 
-- 入口：`rshell-gui` 构建产物第二个 HTML 入口 `observer.html`（Vite 多页）或同一前端按窗口 label 路由渲染；Tauri 配置预创建 `observer` 窗口（`visible:false`）或在需要时 `WebviewWindowBuilder` 创建，启动参数决定是否立即可见；窗口 label 固定，重复打开复用已有窗口（`get_webview_window("observer")`）。
+- 入口：与主窗口共用唯一前端入口 `index.html`，`main.tsx` 按启动模式路由到 `ObserverApp`；观察进程启动时由 `WebviewWindowBuilder` 创建 label=`observer` 的独立窗口（`.fullscreen(true).visible(false)`，构建完成后 `show()`）；窗口 label 固定，进程内重复打开复用已有窗口（`get_webview_window("observer")`）。
 - React 结构：`ObserverWindow` → `ObserverToolbar`（只读徽标、页签栏、搜索按钮）→ `ObserverPane[]`（仅活动页签挂载/保留每个页签独立 xterm 实例以保留本地滚动位置，隐藏页签不销毁）→ `ObserverEmptyState` / `CloseToast`。每个页签状态：`{sessionId, title, subId, phase: subscribing|syncing|live|resync|error, lastSeq, unread}`。
 - IPC 桥：订阅事件分发按 `sub_id` 路由到对应页签；`observer.subscribe` 的请求-响应用于确认订阅（快照/实时事件走事件帧）；`observer.unsubscribe` 在页签关闭/窗口关闭/重新订阅前发送。GUI 连接断开时：所有页签进入重连状态，不自动重新创建已结束会话，GUI 重连成功（自动重连：1s/2s/4s 退避）后对仍存在的会话重新 `observer.subscribe`（重新快照）；若观察窗口处于打开状态且重连成功，重发 `ui.observer_opened` 与当前会话列表重新同步。
 - 窗口关闭事件：Tauri `on_window_event(CloseRequested)` 拦截，先执行异步清理（unsubscribe 全部 + `ui.observer_closed`，超时 500ms 后强制继续）再销毁窗口；若主窗口仍在，GUI 进程保持运行；若这是唯一窗口且托盘未驻留，则退出进程（退出前同样发送 `ui.observer_closed`）。窗口最小化不触发关闭抑制（窗口仍视为打开，新会话仍新增页签，但不抢焦点）。
 - 主题/i18n（GUI-06 支撑）：观察窗口所有文案走 i18n（zh-CN/en-US），状态提示/错误文案不硬编码；只读徽标、空态、搜索栏、右键菜单、结束原因均双语。
 - 可访问性/交互细节：空态说明“观察窗口只读；关闭窗口不会结束会话”；页签 tooltip 显示完整会话名/ID/主机；结束 Toast 仅在当前窗口显示 3s，不持久化，不进入历史。
-- 全屏与窗口几何：观察进程创建 WebviewWindow 时直接以全屏方式显示，不加载 `--bounds`/`gui-state.json` 且窗口事件不写入几何文件；`F11` 通过 IPC 之外的 Tauri 本地窗口命令 `toggle_observer_fullscreen` 在 `is_fullscreen`/`set_fullscreen` 之间切换，仅影响本地窗口覆盖范围，不触发页签重订或会话 `resize`；工具栏提示显示“F11 切换全屏”。
+- 全屏与窗口几何：观察进程创建 WebviewWindow 时直接以全屏方式显示，不加载 `--bounds`/`gui-state-main.json`，且窗口事件不写入几何文件（旧 `gui-state.json` 同样不读写）；`F11` 通过 IPC 之外的 Tauri 本地窗口命令 `toggle_observer_fullscreen` 在 `is_fullscreen`/`set_fullscreen` 之间切换，仅影响本地窗口覆盖范围，不触发页签重订或会话 `resize`；工具栏提示显示“F11 切换全屏”。
 
 ---
 
@@ -198,8 +198,8 @@ daemon 配置项（可写入全局设置，GUI 设置页可调，均有默认值
 - **状态机单测**：6.2.3 表全部 11 行转换逐一验证（含持久化重启后抑制保持、`ui.observer_opened` 清抑制、自动启动失败冷却期间不再拉、GUI 异常断开不改抑制、`--show` 清抑制）；重点回归：主窗口连接已存在但无观察窗口连接时，新建会话/`ui.show_session` 必须拉起独立观察窗口进程而不是向主窗口发命令；主窗口连接调用 `ui.observer_opened` 必须 `PERMISSION_DENIED`。
 - **协议安全集成**：从 GUI 连接对 Agent 会话逐个发送 `session.input/resize/signal/kill/set_ttl/run.exec/wait.*/capture` → 全部 `PERMISSION_DENIED`，会话输出/尺寸/生命周期/TTL 均不变；`observer.subscribe` 对用户会话返回 `PERMISSION_DENIED`。
 - **快照/续流**：`yes`/大文件持续输出中反复关闭再打开观察窗口；比较重开后最终画面与 `capture` 文本一致、无缺行/重复/错位；CJK/ANSI/颜色/宽字符对齐；alt-screen 应用（vim/top）快照与续流；`sub.resync_required` 后重订阅恢复；慢消费者不阻塞 CLI `run`/PTY。
-- **只读前端**（Tauri WebDriver 或前端组件测试）：键盘任意输入、粘贴（Ctrl+V/右键/拖放/IME）、鼠标点击上报模式（`vim` 开启 mouse mode）均无 IPC 发送、会话无变化；Ctrl+F 搜索高亮、复制到剪贴板、滚动回滚、F11 全屏/窗口切换均正常且 PTY 尺寸不变（`session.status` 前后一致）；窗口缩放不改变 PTY cols/rows。
-- **全屏启动与 F11 回归**：启动 `rshell-gui.exe --observer`/`rshell show` 后观察窗口覆盖整个显示器（Win32 窗口矩形等于显示器矩形）、可见且默认无普通几何恢复；`gui-state.json` 不因观察窗口移动/缩放/关闭产生或更新；CDP 发送 F11 后窗口退出全屏（恢复窗口模式、仍可见），再次 F11 回到全屏；前后会话 `cols×rows` 与 `capture` 不变、无 `session.resize`；重新打开观察窗口再次默认全屏。
+- **只读前端**（CDP 自动化或手工回归）：键盘任意输入、粘贴（Ctrl+V/右键/拖放/IME）、鼠标点击上报模式（`vim` 开启 mouse mode）均无 IPC 发送、会话无变化；Ctrl+F 搜索高亮、复制到剪贴板、滚动回滚、F11 全屏/窗口切换均正常且 PTY 尺寸不变（`session.status` 前后一致）；窗口缩放不改变 PTY cols/rows。
+- **全屏启动与 F11 回归**：启动 `rshell-gui.exe --observer`/`rshell show` 后观察窗口覆盖整个显示器（Win32 窗口矩形等于显示器矩形）、可见且默认无普通几何恢复；`gui-state-main.json` 不因观察窗口移动/缩放/关闭产生或更新（旧 `gui-state.json` 同样不读写）；CDP 发送 F11 后窗口退出全屏（恢复窗口模式、仍可见），再次 F11 回到全屏；前后会话 `cols×rows` 与 `capture` 不变、无 `session.resize`；重新打开观察窗口再次默认全屏。
 - **OBS-06 矩阵端到端**：干净环境 `rshell new` 自动弹出观察窗口；关闭窗口后新建/复用会话不再弹出（配置持久化）；`rshell show`/`--show` 恢复弹窗并聚焦页签；用户主窗口工具栏/菜单/托盘无观察窗口入口；窗口打开时新会话新增页签且不抢焦点；无图形/禁用 GUI 启动时 CLI 静默成功；关闭窗口后 CLI `run` 仍成功且 `list` 仍有会话。
 - **OBS-08**：TTL 到期/kill/SSH 断线后页签立即消失并显示原因提示；重开窗口不再出现已结束会话；daemon 重启后无法恢复历史；检查配置库/日志中无终端内容残留。
 - **性能**：本地夹具下测量写入 PTY 到观察页签渲染完成延迟 p95 <100ms；大量输出时前端帧率与内存有界（无事件积压无限增长）。

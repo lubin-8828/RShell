@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.5（2026-12-27，新增 GUI-10 跨窗口拖拽会话/拖出桌面与 GUI-11 非活动页签后台输出徽标回归，补充 M2-E2E-51/52 及分屏标题条徽标/拖拽分支） |
+| 文档版本 | v1.6（2026-12-27，同步文档一致性：更新几何文件与数据路径说明；新增 GUI-10 跨窗口拖拽会话/拖出桌面与 GUI-11 非活动页签后台输出徽标回归见 M2-E2E-51/52） |
 | 依据 | `docs/REQUIREMENTS.md`（M2：CLI-08 本地部分、AUTH-02..09、TERM-01..08、GUI-01..11、KEY-01..03）；`docs/design/02`、`03`、`04`、`07`、`08`、`10`、`12` |
 | 被测版本 | workspace release 构建 + Tauri `custom-protocol` 内嵌前端（独立版，无 Vite）；最终安装包/便携包版本 0.1.0 |
 | 测试环境 | Windows x64（Rust 1.96.0、Node 24.14.0、WebView2）；远程 VM `test-host:22`（root；密码仅测试脚本内存读取 `<test-password-file>`，不打印/不落盘） |
@@ -54,7 +54,7 @@
 - 程序：最终校验使用 `dist/RShell-0.1.0-win-x64/` 发布版（`rshelld.exe`、`rshell.exe`、`rshell-gui.exe`）或 `apps/gui/src-tauri/target/release/rshell-gui.exe`（`custom-protocol` 内嵌前端）；旧 debug 构建与 Vite dev server 不再作为验收路径。测试启动 GUI 前设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9224 --remote-allow-origins=*"`。
 - 前端：`npm run build --prefix apps/gui` 生成 `apps/gui/dist` 后由 Tauri build.rs 嵌入发布版。CDP 脚本 `/tmp/run924.mjs`（向 `127.0.0.1:9224` 的 page 执行 JS）、`/tmp/shot924.mjs`（截图到 `E:\tmp\gui924.png`）；旧 M1/M2 开发期脚本 `/tmp/run_js.mjs`、`/tmp/cdp_all.mjs`、`/tmp/cdp_type_at.mjs`、`/tmp/cdp_shot.mjs` 保留备查。
 - 测试 VM：`test-host` root，OS Linux/OpenSSH；另用 `test-host.nip.io` 触发未知主机密钥流程（同一 IP、不同 host 字符串）。VM 上会话为测试创建，测试结束清理。
-- 数据：`%LOCALAPPDATA%\RShell\config.db`、`keys\<id>.key`、`gui-state.json`、`daemon.token`、`daemon.log`/`gui.log`；测试使用独立测试 profile/文件夹，结束后删除；CredMan 目标前缀 `RShell/`。
+- 数据：`%LOCALAPPDATA%\RShell\config.db`、`keys\<id>.key`、`gui-state-main.json`（仅主窗口几何，观察窗口不读写）、`daemon.token`、`daemon.log`/`gui.log`；旧 `gui-state.json` 不再读写；测试使用独立测试 profile/文件夹，结束后删除；CredMan 目标前缀 `RShell/`。
 - 进程/窗口测试：PowerShell `Get-Process rshell-gui`、`CloseMainWindow()`、`PostMessage WM_SYSCOMMAND SC_MINIMIZE`；多窗口验证按 `Get-Process Id/StartTime` 与 CDP `startup_info.primary` 区分。
 
 ---
@@ -224,7 +224,7 @@
 | GUI-04 | 终端交互、断开、重连、错误提示、关闭标签 | 快速连接临时参数重连；profile 已删除禁用重连；认证失败/主机密钥变化不自动重连 | 认证取消/超时、连接拒绝/DNS 失败/主机密钥变化、daemon 不可用 | 用户会话仅 owner GUI 可操作；Agent 只读观察 | M2-E2E-07..15、M2-E2E-08 |
 | GUI-05 | 工具栏/会话管理窗口启动本地 PowerShell/cmd；主窗口 primary 启动无恢复会话时默认自动打开 PowerShell；默认配置保存 | WSL 发行版；自定义起始目录；界面语言/主题同步；附加窗口/观察窗口不自动创建；已有归属会话不自动创建；StrictMode 幂等 | 起始目录无效、shell 缺失（LOCAL_SHELL_UNAVAILABLE 不阻塞启动）、WSL 无发行版 | 仅用户会话本地终端；不显示 SFTP/认证字段 | M2-E2E-16..19、M2-E2E-42、M2-API-04 |
 | GUI-06 | 浅色/深色/系统、zh-CN/en-US 实时切换、持久化 | 跟随系统主题变化；空态/错误/模态/tooltip 全部翻译 | 缺失 key 回退/日志；非法语言值拒绝 | 所有打开窗口即时更新；后端配置事件同步 | M2-E2E-23/33、M2-API-02 |
-| GUI-07 | primary 关闭到托盘、show_main_window、托盘四项、附加窗口退出确认 | close_to_tray=false；无用户会话退出；有用户会话确认/取消 | 退出取消失败、daemon 断线；系统注销超时 | Agent 会话永不受窗口关闭影响；observer 关闭只抑制；每窗口/连接独立清理 | M2-E2E-34..38 |
+| GUI-07 | primary 关闭到托盘、show_main_window、托盘三项、附加窗口退出确认 | close_to_tray=false；无用户会话退出；有用户会话确认/取消 | 退出取消失败、daemon 断线；系统注销超时 | Agent 会话永不受窗口关闭影响；observer 关闭只抑制；每窗口/连接独立清理 | M2-E2E-34..38 |
 | GUI-08 | 开启/关闭同步输入；同步目标弹窗勾选/全选/清空；批量发送文本（选目标/末尾回车） | 已连接会话不足 2 个时开启/批量提示；取消勾选来源/断线标签自动剔除；批量清空目标/空文本提示 | 目标断开或关闭不接收；发送失败不影响其他目标 | 仅活跃会话广播、来源自动跳过；未勾选会话隔离（PowerShell 无输出）；批量发送不改变同步开关 | M2-E2E-48 |
 | GUI-09 | 垂直/水平/瓷砖排列；分屏标题条随窗格排列（序号/状态/标题/关闭/右键菜单）；隐藏/恢复共享标签栏；合并所有排列；点击窗格/标题条切换；标签关闭自适应 | 3/4 标签垂直等宽、5 标签瓷砖上 2 下 3；同名 Local 标签通过标题条序号区分；仅 1 标签排列提示保持单视图；关闭到 1 标签自动回单视图；最后关闭回空态 | 至少两标签才分屏提示；非分屏执行合并提示当前已是单视图；关闭确认取消保留标签 | 全部会话保留；合并只切视图不关闭会话；各窗格独立输入/输出与 resize | M2-E2E-49、M2-E2E-50 |
 | GUI-10 | 长按 400ms 拖动页签；默认箭头光标、幽灵与落点提示；同窗中心重排/左/右垂直分屏/上/下水平分屏/居中合并；跨窗口中心合并与四边预分屏迁移；拖出桌面新建窗口；分屏标题条同样可拖；拖拽中目标窗口高亮提示 | 页签唯一来源迁移/拖出后来源窗口自动关闭；拖到自身/无效区域取消恢复；移动≤6px 保持长按可取消；跨窗口拖拽中目标窗口关闭/迁移失败回滚原标签并提示；非活跃/断开标签拖拽拒绝 | 目标窗口已关闭、会话不存在或已断开、权限不匹配（`PERMISSION_DENIED`）、迁移失败保留原会话/原窗口 | 仅 owner GUI 已连接用户会话可拖拽；跨窗口仅目标窗口已登记且匹配窗口 ID；不迁移 Agent/观察会话；标题保持、会话不中断 | M2-E2E-51 |

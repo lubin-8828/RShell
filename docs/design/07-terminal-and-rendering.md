@@ -99,7 +99,7 @@ xterm.js 默认解析器覆盖下列能力，逐项纳入验收语料（vttest �
 
 ### 7.3.3 与 xterm.js 的一致性策略
 
-- 固定语料回归：`tests/fixtures/term/` 存放终端序列脚本与期望屏幕（纯文本 + 属性摘要），daemon 影子终端与 headless xterm.js（Node 测试环境）分别渲染并比对；vttest 核心用例（光标移动、滚动区域、alt screen、颜色、字符集、宽字符、制表/换行）通过。
+- 固定语料回归（按需引入夹具）：计划在 `tests/fixtures/term/` 存放终端序列脚本与期望屏幕（纯文本 + 属性摘要），daemon 影子终端与 headless xterm.js（Node 测试环境）分别渲染并比对；当前仓库未内置该目录，vttest 核心用例（光标移动、滚动区域、alt screen、颜色、字符集、宽字符、制表/换行）以外部/手工冒烟验证并记录。
 - 典型应用冒烟：在测试 SSH 服务器上运行 `vim`（打开含中文+语法高亮文件并翻页）、`top`/`htop`（若可用）、`tmux`（分屏+状态栏）、`less`、彩色 `ls`、`git diff`；对比截图/文本提取与 xterm 屏幕（xterm `buffer.active` 文本）无错位/无缺行。
 - 已知差异管理：xterm 与 alacritty 对极少数边缘序列（如某些 DEC private 模式、超宽 Emoji 宽度、模糊宽字符）处理可能不同；以清单方式记录在 `docs/design/12` 的已知限制，不阻塞验收的核心场景以 7.2.2 列表为准。
 

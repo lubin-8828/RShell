@@ -1,7 +1,7 @@
 # 00 需求追踪矩阵（REQUIREMENTS ↔ 设计 ↔ 验证）
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.5，共 82 条）
+> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.6，共 82 条）
 > 相关文档：[01](./01-architecture-and-daemon.md) · [02](./02-ipc-protocol-and-security.md) · [03](./03-ssh-transport-auth-hostkeys.md) · [04](./04-session-engine.md) · [05](./05-agent-cli.md) · [06](./06-agent-observer-window.md) · [07](./07-terminal-and-rendering.md) · [08](./08-gui-shell-and-profiles.md) · [09](./09-sftp.md) · [10](./10-profiles-keys-credentials-lock.md) · [11](./11-terminal-tools.md) · [12](./12-packaging-nfr-testing.md)
 > 更新日期：2026-12-27
 > 校验脚本：`node scripts/check-traceability.mjs`（校验 82 条 ID 与 REQUIREMENTS 一一对应、追踪矩阵无缺项、文档相对链接存在）
@@ -173,7 +173,7 @@
 | TOOL-03 | 触发规则：关键词/正则→发送文本/通知/声音；启停/仅一次/冷却防循环；仅用户交互会话，Agent 会话永不发送 | 11 §11.4；02 §2.4.4、§2.6；12 §12.6.4 | UT-TOOLS：校验/冷却/限额/文本字节限制；IT-TOOLS：提示符自动应答、once/cooldown、通知静态内容；SEC/IT-OBS：Agent 会话不挂引擎/不发送 | M3 |
 | TOOL-04 | Zmodem：SSH 会话检测 rz/sz，进入传输模式暂停解析/编码；上传下载选择/进度；结束/取消恢复；多文件与清理 | 11 §11.5.1–§11.5.5；02 §2.8；12 §12.6.4 | UT-TOOLS：帧/CRC/状态机/文件名清洗；IT-TOOLS：Linux 容器 lrzsz 互操作 `sz` 下载/`rz` 上传/多文件/取消；IT-GUI 提示/进度/恢复终端 | M3 |
 | TOOL-06 | 工作区锁定：主密码 Argon2id 哈希、一键锁定所有窗口和解锁、空闲自动锁定；锁定期间会话继续、Agent 不受阻；忘记主密码清除重置不影响已保存凭据；错误密码拒绝 | 10 §10.6.1–§10.6.5、§10.5；02 §2.4.4、§2.6；12 §12.4.2 | UT-SEC/UT-TOOLS：Argon2id 参数/校验/退避；IT-TOOLS/IT-GUI：锁定全窗口/观察窗口、错误密码拒绝、自动锁定、重置流程；SEC：锁定时 CLI/Agent 继续 | M3 |
-| TOOL-07 | 导入 Xshell 会话：批量选择目录/.xsh，映射连接/认证选项/终端；不破解导入加密密码并提示重输；报告成功/跳过/失败与原因；不改源文件 | 11 §11.7.1、§11.7.2；02 §2.4.4 | UT-TOOLS：INI 适配/编码/映射/字段校验/事务/统计；IT-TOOLS：`tests/fixtures/xshell/` 实际样本导入、CREDENTIAL_REENTRY_REQUIRED/KEY_SELECT_REQUIRED 警告、源文件哈希不变 | M3 |
+| TOOL-07 | 导入 Xshell 会话：批量选择目录/.xsh，映射连接/认证选项/终端；不破解导入加密密码并提示重输；报告成功/跳过/失败与原因；不改源文件 | 11 §11.7.1、§11.7.2；02 §2.4.4 | UT-TOOLS：INI 适配/编码/映射/字段校验/事务/统计；IT-TOOLS：按需引入 `tests/fixtures/xshell/` 样本导入、CREDENTIAL_REENTRY_REQUIRED/KEY_SELECT_REQUIRED 警告、源文件哈希不变 | M3 |
 | TOOL-08 | 会话日志：仅用户会话；全局/会话开关、目录、文件名模板、时间戳、追加/覆盖、编码；会话内开关；失败不中断会话并提示；Agent 不记录 | 11 §11.8.1、§11.8.2–§11.8.x（见 11 §11.8）；09/10 配置；02 §2.4.4 | UT-TOOLS：模板变量/路径越界/编码/时间戳/轮转/溢出；IT-TOOLS：内容与终端一致、追加/覆盖/重启、写失败/队列满通知且会话继续；SEC：Agent 会话无日志、日志无密码 | M3 |
 
 ---
