@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.0（2026-12-26） |
+| 文档版本 | v1.1（2026-12-27，新增观察窗口独立进程/隐藏主窗口回归 M1-E2E-61..64 与 observer::tests 7 项单测） |
 | 依据 | `docs/REQUIREMENTS.md`（OBS-01..08、CLI-11、CLI-05/10、SRV-02/03、NFR-01/02、GUI-03/07 部分、TERM-01 显示子集）；`docs/design/02`、`04`、`05`、`06`、`07`、`12` |
 | 被测版本 | workspace debug 构建（`cargo build --workspace` 成功）；GUI 前端 `npm run build` 成功；Tauri debug 运行加载 Vite dev server（`http://localhost:1420`） |
 | 测试环境 | Windows x64；Rust 1.96.0、Node 24.14.0、WebView2；远程 VM `test-host`（root，密码见 `<test-password-file>`，测试中不打印、不落盘） |
@@ -20,14 +20,14 @@
 | OBS-03 强制只读 | M1-E2E-09..14、M1-UNIT-15 | 协议权限矩阵 + UI 输入/粘贴/拖放/快捷键拦截 + 本地复制/搜索豁免 |
 | OBS-04 本地查看操作 | M1-E2E-12、13、15..18 | 回滚、选择、复制、Ctrl+F 搜索高亮、大小写/无结果分支、不改变 PTY 尺寸 |
 | OBS-05 关闭不影响会话 | M1-E2E-19..24 | 单页签关闭、最后页签关闭、整窗关闭、CLI 继续、TTL 不刷新 |
-| OBS-06 自动弹出与抑制 | M1-E2E-25..33、M1-E2E-44..46 | 首次自动弹出、关闭抑制持久化、`--show`/`show` 清抑制、窗口已开增量加页签不抢焦点、auto_show=false、最小化不弹出、无图形静默 |
+| OBS-06 自动弹出与抑制 | M1-E2E-25..33、M1-E2E-44..46、M1-E2E-61..64 | 首次自动弹出、关闭抑制持久化、`--show`/`show` 清抑制、窗口已开增量加页签不抢焦点、auto_show=false、最小化不弹出、无图形静默；隐藏主窗口/无主窗口/多观察关闭抑制回归 |
 | OBS-07 重开快照与续流 | M1-E2E-05、M1-E2E-34..39 | 冷启动/重开/重订阅快照、快照与实时拼接、光标形状、截断提示、alt screen、seq 校验、`capture` 对照 |
 | OBS-08 结束即消失、无历史 | M1-E2E-40..43 | TTL 到期、`kill`、退出 shell、daemon 重启后均不可见；无持久化/日志 |
 | CLI-11 显式重新弹出 | M1-E2E-28、M1-E2E-44..47 | `rshell show -s`、`new/run --show`、目标不存在 `SESSION_NOT_FOUND`、`--no-show` |
 | CLI-10/05 观察联动 | M1-E2E-46..48 | 新建自动弹出（GUI 未开）、复用会话不自动弹出、`run` 输出仍正确 |
 | SRV-02/03 所有权与背压 | M1-E2E-09..11、M1-E2E-49..52 | Agent 会话 GUI 仅 Observer；每个订阅独立有界队列；慢消费者不阻塞 PTY/CLI |
 | NFR-01/02 | M1-PERF-01、M1-E2E-50..51、M1-UNIT-24 | 慢 GUI 不阻塞 CLI/PTY；性能数值项记录为待 M4 基准测量 |
-| GUI-03/07（部分） | M1-E2E-01、M1-E2E-52..54 | 观察窗口独立进程内窗口；窗口几何/状态恢复；主窗口/托盘入口属 M2 |
+| GUI-03/07（部分） | M1-E2E-01、M1-E2E-52..54、M1-E2E-61..63 | 观察窗口独立进程 + 独立 WebviewWindow；窗口几何/状态恢复；主窗口/托盘入口属 M2 |
 | TERM-01 显示子集 | M1-E2E-07、M1-E2E-08、M1-E2E-35、M1-UNIT-19..24 | 颜色/ANSI/CJK/光标/DECSCUSR/alt screen/回滚上限 |
 
 ---
@@ -99,7 +99,7 @@
 
 | 编号 | 用例/分支 | 步骤/检查 | 预期 | 结果 |
 | --- | --- | --- | --- | --- |
-| M1-E2E-01 | 首次自动启动观察窗口 | 无 daemon/GUI，`rshell new ... --name m1-bp1 --show`（或默认自动弹出路径，GUI 未开且未抑制） | daemon 按 `rshell-gui.exe` 拉起 GUI；出现独立“RShell 观察窗口”标题、只读徽标；页签含 `m1-bp1`、会话 ID/主机/尺寸/状态栏；进程列表出现 `rshell-gui.exe` | PASS（截图 + daemon status `observer_open=true`） |
+| M1-E2E-01 | 首次自动启动观察窗口 | 无 daemon/GUI，`rshell new ... --name m1-bp1 --show`（或默认自动弹出路径，GUI 未开且未抑制） | daemon 拉起独立 `rshell-gui.exe --observer` 进程（不是复用主进程）；出现独立“RShell 观察窗口”标题、只读徽标；页签含 `m1-bp1`、会话 ID/主机/尺寸/状态栏；进程列表出现 `rshell-gui.exe --observer` | PASS（截图 + daemon status `observer_open=true`；2026-12-27 复测仅 1 个 `--observer` 进程） |
 | M1-E2E-02 | 页签标题优先会话名 | 会话 `name=m1-first` 的 shell 设置 OSC 标题为 `root@iZbp10q...` | 页签显示名称 `m1-first`；OSC 标题只作副标题/tooltip（不覆盖名称）；无 name 时回退 `user@host` | PASS（CDP 页签文本 `m1-first`/`m1-second`） |
 | M1-E2E-03 | 多会话页签齐全与排序 | 先后创建 `m1-first`、`m1-second` | 同一窗口按 `created_at` 升序显示两个页签，无重复页签 | PASS（CDP `["m1-first","m1-second"]`） |
 | M1-E2E-04 | 窗口关闭后重开加载全部活跃会话 | 关闭窗口，再用 `rshell show -s m1-sup` 重开 | 打开窗口并加载当前所有活跃会话页签，目标页签选中/聚焦 | PASS（重开后 CDP 列出全部会话，目标高亮） |
@@ -192,6 +192,21 @@
 
 ---
 
+### 5.8 观察窗口独立进程与隐藏主窗口回归（2026-12-27）
+
+背景：修复前 daemon 把 `gui_conns`（包含主窗口）误当观察窗口连接，主窗口在托盘/隐藏时 `rshell show` 向主窗口连接广播 `ui.command` 并等待不存在的 `ui.observer_opened` 确认，5s 后返回 `GUI_UNAVAILABLE`；`new --show` 还可能同时触发自动拉起与 `ui.show_session` 各启动一个观察进程。本次修复后 daemon 严格区分观察窗口连接与主窗口连接、`show` 无观察窗口时拉起独立 `--observer` 进程，且 CLI `new --show` 只走一次 `ui.show_session`。
+
+测试环境：workspace debug 构建 + `apps/gui/src-tauri/target/debug/rshell-gui.exe`（custom-protocol 内嵌前端）；通过独立 `LOCALAPPDATA` 隔离 config/token，daemon 以 `RSHELL_GUI_BIN` 指向 debug GUI；主窗口以 `--new-window` 启动后用 Win32 `ShowWindow(SW_HIDE)` 隐藏并核对 `IsWindowVisible=false`。
+
+| 编号 | 用例/分支 | 步骤/检查 | 预期 | 结果 |
+| --- | --- | --- | --- | --- |
+| M1-E2E-61 | 隐藏到托盘的主窗口存在时 `show` 自行拉起观察窗口 | 主窗口隐藏（visible=False）；创建本地会话 `--no-show`；`rshell show -s e2e-mainhidden --json` | 不依赖主窗口；5s 内返回 `{shown:true,focused:true}`；仅 1 个 `rshell-gui.exe --observer --focus-session <id>` 进程；观察窗口可见；daemon `observer_open=true` | PASS（2026-12-27 debug 实测：rc=0，492ms；返回 focused/shown=true；1 个带 `--focus-session` 的观察进程，窗口 title“RShell 观察窗口” visible=True；`observer_open=true`） |
+| M1-E2E-62 | 仅主窗口隐藏时新建会话自动拉起观察窗口且不唤醒主窗口 | 主窗口隐藏；`rshell new --local --shell powershell --name e2e-auto`（无 `--show`/`--no-show`） | 会话成功；自动启动 1 个独立 `--observer` 进程；窗口可见；主窗口保持隐藏、不抢焦点；`observer_open=true` | PASS（2026-12-27 实测：rc=0；1 个 `--observer` 无 focus 参数进程，窗口 visible=True；主窗口 hwnd `IsWindowVisible=false` 保持；`observer_open=true`） |
+| M1-E2E-63 | 无主窗口 `new --show` 仅启动一个观察进程 | 无 GUI；`rshell new --local --shell powershell --name e2e-newshow --show --json` | 会话成功；只启动 1 个 `--observer --focus-session <id>` 进程；窗口可见；无双重拉起 | PASS（2026-12-27 实测：rc=0，855ms；stdout session JSON、stderr 空；进程列表仅 1 个观察进程；`observer_open=true`） |
+| M1-E2E-64 | 最后观察窗口关闭才抑制且 `show` 清抑制重开 | 观察窗口 WM_CLOSE；查状态；再 `rshell show -s e2e-auto --json` | 关闭后 `observer_open=false`、`suppressed=true`、主窗口仍隐藏；`show` 清抑制并重开焦点页签 | PASS（2026-12-27 实测：WM_CLOSE 后 `observer_open:false, observer_suppressed:true`；`show` 返回 focused/shown=true，新观察进程 `--observer --focus-session <id>`，`observer_open:true, suppressed:false`） |
+
+---
+
 ## 6. 结果汇总
 
 | 类别 | 用例数 | PASS | PARTIAL | NOT RUN | FAIL |
@@ -202,7 +217,9 @@
 | E2E 快照/结束（40..48） | 9 | 7 | 2 | 0 | 0 |
 | E2E 重连/几何（49..54） | 6 | 3 | 1 | 2 | 0 |
 | E2E 性能/背压/稳定性（55..60） | 6 | 1 | 3 | 2 | 0 |
-| **合计** | **84** | **71** | **9** | **4** | **0** |
+| E2E 观察窗口独立进程回归（61..64） | 4 | 4 | 0 | 0 | 0 |
+| 观察窗口状态机单测（`observer::tests`） | 7 | 7 | 0 | 0 | 0 |
+| **合计** | **95** | **82** | **9** | **4** | **0** |
 
 说明：PARTIAL/NOT RUN 项均不是 M1 功能缺陷；功能路径已实现，缺少的是特定环境/数值基准/逐条文案的独立执行，已列入第 8 节并在 M2/M4 对应套件跟踪。
 
@@ -218,6 +235,7 @@
 6. **会话标题**：页签标题优先会话 `name`，OSC 0/2 标题只更新副标题/tooltip；修复了 OSC 标题覆盖名称的问题。
 7. **快照截断/光标**：`snapshot.begin` 的 `truncated` 在回滚达到上限时置 true 并提示；光标形状通过 DECSCUSR（`\x1b[4 q` 等）恢复，`cursor_shape()` 与 xterm 6 内置宽度表已在设计 06/07 对齐说明。
 8. **一致性修复**：设计 02 §2.5.2 增补 writer flush 后计数口径与 GUI 桥说明；设计 06 修改 auto_show 语义、show 时序、去 Unicode11/addon 与 rAF/rAF 桥未实现说明；设计 07 更新 xterm 6 依赖与 addon 计划。
+9. **观察窗口独立进程修复（2026-12-27）**：根因是 `ObserverCoordinator` 把 `gui_conns`（含主窗口连接）误当观察窗口连接：`show_session` 向主窗口连接广播 `ui.command` 后等待 `ui.observer_opened`，但主窗口进程没有 observer WebviewWindow 且不会上报，最终 5s 超时 `GUI_UNAVAILABLE`；同时 `new --show` 的 `session.create(show:true)` 自动拉起与 CLI 的 `ui.show_session` 各启动一个观察进程。修复：`register_gui` 显式标记 `is_observer`，仅 `client="observer"` 进入 `open_gui` 并接受 `ui.observer_opened/closed`（主窗口上报返回 `PERMISSION_DENIED`）；`ui.command` 只发给已打开观察窗口连接；无观察窗口时 `show_session`/自动路径一律独立拉起 `rshell-gui.exe --observer`；多观察窗口时仅最后关闭才持久化 `suppressed=true`，异常断开只清运行时状态；CLI `new --show` 向 `session.create` 传 `show:false`，创建后单次 `ui.show_session`；skill 默认改为 `--show` 并移除“先确认主窗口运行”的错误要求。新增 7 个 `observer::tests` 单测与 M1-E2E-61..64 端到端回归均通过。
 
 ---
 

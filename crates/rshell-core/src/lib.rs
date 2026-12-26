@@ -121,7 +121,6 @@ impl ConnHandle {
     }
     fn is_observer(&self) -> bool {
         self.client_kind == "observer"
-            || (self.is_gui() && self.window_id.as_deref() == Some("observer"))
     }
     /// Main GUI connection (may own user sessions and invoke config writes).
     fn is_gui_main(&self) -> bool {
@@ -406,9 +405,11 @@ impl Core {
         );
         conn.send_response(&hello_resp);
         if conn.is_gui() {
-            self.inner
-                .observer
-                .register_gui(conn_id.clone(), conn.event_tx.clone());
+            self.inner.observer.register_gui(
+                conn_id.clone(),
+                conn.event_tx.clone(),
+                conn.is_observer(),
+            );
         }
         hello_req.params = Value::Null;
 
@@ -1543,19 +1544,19 @@ impl Core {
             "daemon.status" | "daemon.ping" => Ok(self.op_daemon_status()),
             "ui.show_session" => self.op_ui_show(conn, params).await,
             "ui.observer_opened" => {
-                if !conn.is_gui() {
+                if !conn.is_observer() {
                     return Err(RpcError::new(
                         codes::PERMISSION_DENIED,
-                        "只有 GUI 连接可以上报观察窗口状态",
+                        "只有观察窗口连接可以上报观察窗口状态",
                     ));
                 }
                 self.inner.observer.observer_opened(&conn.id)
             }
             "ui.observer_closed" => {
-                if !conn.is_gui() {
+                if !conn.is_observer() {
                     return Err(RpcError::new(
                         codes::PERMISSION_DENIED,
-                        "只有 GUI 连接可以上报观察窗口状态",
+                        "只有观察窗口连接可以上报观察窗口状态",
                     ));
                 }
                 self.inner.observer.observer_closed(&conn.id)

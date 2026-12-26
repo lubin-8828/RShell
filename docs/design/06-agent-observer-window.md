@@ -18,7 +18,7 @@
 | `ReadOnlyTerminal` | `rshell-gui` 前端 | 封装 xterm.js：`disableStdin`、输入/粘贴/拖放/鼠标上报过滤、快照写入与续流、本地滚动/选择/搜索 |
 | `ObserverClient` | `rshell-gui` 前端 IPC 桥 | GUI 连接上的 `observer.subscribe/unsubscribe`、`ui.observer_opened/closed` 事件处理、断线重连与重订阅 |
 
-**进程模型**：`rshell-gui.exe` 是单实例 Tauri 进程（Tauri single-instance 插件），可同时拥有主窗口（label=`main`）与观察窗口（label=`observer`）。观察窗口可单独存在（无主窗口）；主窗口与观察窗口共享同一 GUI IPC 连接（`hello {client:"gui"}`），连接断开时 daemon 关闭该连接拥有的用户会话（02 第 2.6 节），但不影响 Agent 会话与观察窗口的抑制语义（仅由显式 `ui.observer_closed` 修改抑制状态）。
+**进程模型**：每个 GUI 窗口由独立 `rshell-gui.exe` 进程承载（与 08 第 8.1.2 节一致），每个进程只有一条到 daemon 的 IPC 连接。主窗口进程以 `hello {client:"gui", window_id:"win-<pid>-<nanos>"}` 连接，只拥有自己的用户会话；观察窗口由独立进程 `rshell-gui.exe --observer` 启动，以 `hello {client:"observer", window_id:"observer"}` 连接，只承载只读观察页签，不拥有用户会话、不创建托盘。观察窗口可脱离主窗口单独运行；主窗口已运行（可见、最小化或隐藏到托盘）时若观察窗口未打开，daemon 仍必须拉起独立的观察窗口进程，绝不能把主窗口连接当作观察窗口连接（`ObserverCoordinator` 在 `gui_conns` 中标记 `is_observer`，仅 `client="observer"` 且已上报 `ui.observer_opened` 的连接进入 `open_gui`，只有这些连接可接收 `ensure_observer` 命令）。主窗口连接断开只关闭该连接拥有的用户会话（02 第 2.6 节），不影响 Agent 会话与观察窗口；观察窗口连接断开/关闭只影响抑制状态（仅由显式 `ui.observer_closed` 修改持久化抑制，异常断线只清运行时状态）。
 
 **daemon 侧不保存任何已结束会话的终端内容**（OBS-08）：Agent 会话销毁时其影子终端、输出缓冲、Observer 订阅一并释放；daemon 日志/配置/数据库均不落终端内容（日志脱敏见 10 文档）。
 
@@ -28,7 +28,7 @@
 
 ### 6.2.1 窗口属性
 
-- 独立顶层窗口（无父窗口），label `observer`，标题 `RShell — Agent 观察窗口`（i18n）；默认尺寸 1180×760，最小 720×480；记住上次位置/尺寸/最大化状态（GUI 本地 UI 配置，重启保留；不写入会话数据）。
+- 独立顶层窗口（无父窗口），独立进程 `rshell-gui.exe --observer`，label `observer`，标题 `RShell 观察窗口`（i18n）；默认尺寸 1180×760，最小 800×500；记住上次位置/尺寸/最大化状态（GUI 本地 UI 配置，重启保留；不写入会话数据）。
 - 窗口工具栏：只读徽标（锁图标 +“只读观察”）、页签栏、搜索按钮；**无输入框、无发送按钮、无快捷命令栏、无 SFTP/日志入口**。主窗口的快速命令/触发规则/高亮（用户会话工具）不出现在观察窗口。
 - 启动参数：`rshell-gui.exe --observer [--focus-session <id|name>]` —— 启动后直接显示观察窗口（主窗口不显示）；`--focus-session` 在加载完活跃会话页签后选中对应页签。仅 daemon 自动拉起（首次/抑制已解除的新 Agent 会话）或 CLI 显式 `--show`/`rshell show`（`ui.show_session`）可打开观察窗口；用户主窗口的工具栏、菜单、托盘均不提供“观察窗口”入口。
 - 自动拉起失败（无图形环境、spawn 失败、连接超时 5s）只写 daemon 日志并在 60s 冷却期内不再尝试自动拉起；对 CLI 保持静默（OBS-06、CLI-10）。显式 `rshell show` 不受冷却限制，失败返回 `GUI_UNAVAILABLE`（CLI-11、05 第 5.6.7 节）。
@@ -38,7 +38,7 @@
 - 每个活跃 Agent 会话对应一个只读页签；同一观察窗口内按会话 `created_at` 升序稳定排序，新建会话追加到末尾。
 - 页签标题：有 `name` 用名称，否则 `user@host`（本地会话用 `local:<shell>`）；副标题/悬浮提示显示会话 ID 短码与状态。状态点：`connected`（绿）、`reconnecting/resync`（黄，仅订阅重同步中）、`error`（红，短暂显示）。页签**没有**“断开/重连/关闭会话”按钮；页签关闭按钮（×）只关闭本地视图。
 - **新会话不抢焦点**：观察窗口已打开时新会话到达只新增页签并在后台订阅，不改变当前活动页签、不调用窗口 `set_focus`；页签可显示未读小点（该页签非活动时收到输出）。仅 `ui.show_session`（`rshell show`/`--show`）或手动打开指定会话时选中并聚焦对应页签。
-- **打开/重开窗口（仅 daemon 自动拉起或 CLI 显式触发）**：查询当前活跃 Agent 会话列表（`session.list`，GUI 连接可见的元数据），为每个会话创建页签并由页签组件发起 `observer.subscribe { target, include_scrollback: true }`；GUI 同时发送 `ui.observer_opened` 解除抑制。列表后新建的会话通过 daemon 推送的 `ui.command { ensure_observer, target, focus:false }` 增量补齐；列表与推送竞态用幂等页签键（session_id）去重。用户打开主窗口不自动打开观察窗口，主窗口/托盘不提供入口。
+- **打开/重开窗口（仅 daemon 自动拉起或 CLI 显式触发）**：daemon 在没有任何已打开观察窗口连接时，即使主窗口连接存在也启动独立的 `rshell-gui.exe --observer` 进程（显式 `rshell show`/`--show` 附带 `--focus-session <target>`）。观察窗口连接后查询当前活跃 Agent 会话列表（`session.list`，GUI 连接可见的元数据），为每个会话创建页签并由页签组件发起 `observer.subscribe { target, include_scrollback: true }`；随后发送 `ui.observer_opened` 解除抑制。列表后新建的会话通过 daemon 仅推送给已打开观察窗口连接的 `ui.command { ensure_observer, target, focus:false }` 增量补齐；列表与推送竞态用幂等页签键（session_id）去重。用户打开主窗口不自动打开观察窗口，主窗口/托盘不提供入口。
 - **关闭单个页签**：仅发送 `observer.unsubscribe` 并销毁该页签的 xterm 实例（释放本地缓冲），会话继续运行、其他页签不受影响。关闭最后一个页签时**窗口保持打开**并显示空态“暂无活跃的 Agent 会话”；不触发窗口关闭抑制。
 - **关闭整个窗口（X/Alt+F4/菜单）**：先对全部页签 `observer.unsubscribe`，再发送 `ui.observer_closed`（daemon 持久化抑制状态并更新运行时窗口状态），销毁窗口；页面卸载不依赖 `beforeunload` 异步完成，IPC 写入在 Tauri 窗口关闭事件中同步等待（≤500ms）后关闭。若主窗口未打开且托盘未驻留，GUI 进程随后退出。
 - **GUI 异常退出/断线**：daemon 检测 GUI 连接断开，仅把运行时 `observer_open=false`，不修改持久化的 `suppressed` 状态（不是用户显式关闭窗口，02 第 2.2 节）；下次新建 Agent 会话按当前抑制状态决定是否自动重新拉起。
@@ -52,9 +52,9 @@
 
 | 当前状态 | 触发事件 | 动作 | 结果状态 |
 | --- | --- | --- | --- |
-| `suppressed=false`，窗口未开 | 新建 Agent 会话（`session.create` 成功） | 拉起 GUI（若未运行，`--observer --focus-session <id>`）或向已运行 GUI 发 `ui.command ensure_observer{focus:false}`；5s 内确认窗口打开 | 窗口开，新增页签不抢焦点；`suppressed=false`（失败则保持未开，冷却 60s，静默） |
+| `suppressed=false`，窗口未开 | 新建 Agent 会话（`session.create` 成功） | 若没有已打开的观察窗口连接，则拉起独立观察进程 `rshell-gui.exe --observer`（无论主窗口是否已运行/隐藏）；仅当观察窗口已打开时向其 `open_gui` 中的观察连接发 `ui.command ensure_observer{focus:false}`；自动拉起路径不等待确认（5s 超时仅用于显式 `show`） | 窗口开，新增页签不抢焦点；`suppressed=false`（失败则保持未开，冷却 60s，静默） |
 | `suppressed=false`，窗口未开 | CLI 复用已有会话执行 `run/send/capture/wait/signal/resize` | **不自动弹出**（避免批量自动化反复拉起）；仅当显式 `--show` 时走 `ui.show_session` | 状态不变 |
-| `suppressed=false`，窗口未开 | CLI `rshell show` 或带 `--show` | `ui.show_session` → 拉起 GUI 并打开观察窗口聚焦页签（清除抑制幂等） | 窗口开；`suppressed=false`；`rshell show` 失败返回 `GUI_UNAVAILABLE`，`--show` 仅警告 |
+| `suppressed=false`，窗口未开 | CLI `rshell show` 或带 `--show` | `ui.show_session` → 清除抑制；若没有已打开观察窗口连接则拉起独立观察进程（即使主窗口已运行/隐藏）并等待 `ui.observer_opened`，否则仅向已打开观察窗口发聚焦命令 | 窗口开；`suppressed=false`；`rshell show` 失败返回 `GUI_UNAVAILABLE`，`--show` 仅警告 |
 | `suppressed=false`，窗口已开 | 新建 Agent 会话 | daemon 推送 `ui.command ensure_observer{focus:false}`；新增页签，不抢焦点 | 窗口保持开；`suppressed=false` |
 | `suppressed=false`，窗口已开 | 复用会话 / 其他 CLI 操作 | 无窗口动作（页签已存在） | 不变 |
 | `suppressed=false`，窗口已开 | 用户关闭整个观察窗口 | GUI 退订并发送 `ui.observer_closed`；daemon 持久化 `suppressed=true` | 窗口未开；`suppressed=true`；会话全部继续（TTL/CLI 不受影响） |
@@ -65,7 +65,7 @@
 | 窗口已开 | 无图形环境/拉起失败 | 自动路径：日志 + 60s 冷却，静默；`rshell show`：`GUI_UNAVAILABLE` | 运行时未开；抑制值不变 |
 | 窗口已开（GUI 进程崩溃） | GUI 连接断开 | 运行时 `observer_open=false`；不改 `suppressed` | 下次新建会话按当前抑制值处理（若在关闭前即为 `false` 可自动重拉，`true` 则否） |
 
-**触发点实现**：`session.create` 成功（Agent 会话）后调用 `ObserverCoordinator::on_agent_session_created(session, allow_auto_launch)`。规则：观察窗口已打开（`open_gui` 非空）时，无论 `observer.auto_show`、抑制状态或 `--no-show`，都只向已打开窗口发送 `ui.command ensure_observer{target, focus:false}` 增量加页签；窗口未打开时，仅 `allow_auto_launch && observer.auto_show && !suppressed` 才允许在冷却期外拉起 GUI。`ui.show_session` 调 `show_session(target)`（先清抑制并持久化；窗口未打开时拉起 GUI 并等待 `ui.observer_opened` 确认，5s 超时返回 `GUI_UNAVAILABLE`；窗口已打开时发送 `ui.command ensure_observer{target, focus:true}` 后立即返回，聚焦异步完成）；`ui.observer_opened` 清抑制并置 `observer_open=true`；`ui.observer_closed` 置 `observer_open=false` 并持久化 `suppressed=true`。GUI 在窗口关闭流程中确保 `ui.observer_closed` 先于连接关闭送达；daemon 对连接断开再做一次运行时清理（不重复改持久化值）。
+**触发点实现**：`session.create` 成功（Agent 会话）后调用 `ObserverCoordinator::on_agent_session_created(session, allow_auto_launch)`（CLI `new --show` 传 `show:false` 跳过自动拉起，随后只走一次 `ui.show_session`，避免两个观察进程）。规则：观察窗口已打开（`open_gui` 中的观察窗口连接存活）时，无论 `observer.auto_show`、抑制状态或 `--no-show`，都只向这些已打开观察窗口发送 `ui.command ensure_observer{target, focus:false}` 增量加页签；没有已打开观察窗口时，仅 `allow_auto_launch && observer.auto_show && !suppressed` 才允许在冷却期外拉起独立观察进程（不看 `gui_conns` 是否有主窗口）。`ui.show_session` 调 `show_session(target)`（先清抑制并持久化；没有已打开观察窗口时拉起独立观察进程并等待 `ui.observer_opened` 确认，5s 超时返回 `GUI_UNAVAILABLE`；已有观察窗口打开时仅向观察窗口连接发送 `ui.command ensure_observer{target, focus:true}` 后立即返回，聚焦异步完成）；`ui.observer_opened`/`ui.observer_closed` 仅接受 `client="observer"` 的观察窗口连接（主窗口连接上报返回 `PERMISSION_DENIED`）；`observer_opened` 清抑制并加入 `open_gui`，`observer_closed` 从 `open_gui` 移除且仅在最后一个观察窗口关闭时持久化 `suppressed=true`。GUI 在窗口关闭流程中确保 `ui.observer_closed` 先于连接关闭送达；daemon 对连接断开再做一次运行时清理（不重复改持久化值）。
 
 **首次启动细节**：daemon 启动时不主动启动 GUI（避免无会话时弹窗）；只有在“新建 Agent 会话且 `suppressed=false`”或显式 `ui.show_session` 时才拉起。
 
@@ -168,7 +168,7 @@
 | `ui.show_session` | CLI → daemon | 清抑制 + 确保 GUI 打开/聚焦；拉起 GUI 时等待 `ui.observer_opened` 或 5s 超时，窗口已打开时发送 `ui.command focus=true` 后立即返回 |
 | `ui.observer_opened` / `ui.observer_closed` | GUI → daemon | 清/置抑制并持久化；开启时 `observer_open=true` |
 | `ui.command ensure_observer` | daemon → GUI 事件 | 新建会话通知（不抢焦点）、强制显示定位（focus=true） |
-| GUI 启动器 | daemon `ObserverCoordinator` | 查找同目录 `rshell-gui.exe`，参数 `--observer --focus-session <id>`；启动失败/超时冷却；`rshell show` 需等待确认 |
+| GUI 启动器 | daemon `ObserverCoordinator` | 查找同目录 `rshell-gui.exe`，以独立进程参数 `--observer [--focus-session <id>]` 拉起观察窗口；是否拉起只看是否存在已打开的观察窗口连接，不看主窗口连接；启动失败/超时冷却；`rshell show` 需等待确认 |
 | 会话结束通知 | `SessionActor` → 订阅者 | `session.closed` 可靠事件后释放会话；观察窗口移除页签 |
 
 daemon 配置项（可写入全局设置，GUI 设置页可调，均有默认值）：`observer.auto_show`（默认 true；关闭后不再自动拉起/打开观察窗口，但窗口已经打开时新会话仍按 OBS-06 增量加页签且不抢焦点，也不改变用户关闭触发的抑制持久化逻辑）、`observer.launch_timeout_ms=5000`、`observer.launch_cooldown_ms=60000`、`observer.search_max_results`（本地 UI 选项，默认 1000 高亮上限由 addon 处理）。
@@ -188,13 +188,13 @@ daemon 配置项（可写入全局设置，GUI 设置页可调，均有默认值
 | OBS-07 | 6.4.1–6.4.3 重开快照与续流、seq 连续校验、与 capture 一致性、不改变会话尺寸 |
 | OBS-08 | 6.2.2 结束立即移除页签+短提示、6.1 daemon 不保存历史/不落盘、关闭后无法再订阅 |
 | CLI-10/11 | 6.2.1/6.2.3 自动弹出静默与冷却、`--show`/`rshell show` 强制清抑制聚焦 |
-| GUI-03/07 | 6.2.1 进程内独立窗口、6.2.2 手动打开入口；主窗口/托盘触发见 08 文档 |
+| GUI-03/07 | 6.1/6.2.1 独立观察窗口进程（`client="observer"`）、6.2.2 无手动入口；主窗口/托盘见 08 文档 |
 | SRV-02/03 | 6.3.1 观察者只读双强制、6.4.3/6.6 慢消费者重订阅与有界队列（不阻塞 PTY/CLI） |
 | NFR-01/02/03 | 6.4.4 实时延迟与渲染预算、6.4.3 背压与内存上限、6.3 安全边界 |
 
 ## 6.9 测试要点
 
-- **状态机单测**：6.2.3 表全部 11 行转换逐一验证（含持久化重启后抑制保持、`ui.observer_opened` 清抑制、自动启动失败冷却期间不再拉、GUI 异常断开不改抑制、`--show` 清抑制）。
+- **状态机单测**：6.2.3 表全部 11 行转换逐一验证（含持久化重启后抑制保持、`ui.observer_opened` 清抑制、自动启动失败冷却期间不再拉、GUI 异常断开不改抑制、`--show` 清抑制）；重点回归：主窗口连接已存在但无观察窗口连接时，新建会话/`ui.show_session` 必须拉起独立观察窗口进程而不是向主窗口发命令；主窗口连接调用 `ui.observer_opened` 必须 `PERMISSION_DENIED`。
 - **协议安全集成**：从 GUI 连接对 Agent 会话逐个发送 `session.input/resize/signal/kill/set_ttl/run.exec/wait.*/capture` → 全部 `PERMISSION_DENIED`，会话输出/尺寸/生命周期/TTL 均不变；`observer.subscribe` 对用户会话返回 `PERMISSION_DENIED`。
 - **快照/续流**：`yes`/大文件持续输出中反复关闭再打开观察窗口；比较重开后最终画面与 `capture` 文本一致、无缺行/重复/错位；CJK/ANSI/颜色/宽字符对齐；alt-screen 应用（vim/top）快照与续流；`sub.resync_required` 后重订阅恢复；慢消费者不阻塞 CLI `run`/PTY。
 - **只读前端**（Tauri WebDriver 或前端组件测试）：键盘任意输入、粘贴（Ctrl+V/右键/拖放/IME）、鼠标点击上报模式（`vim` 开启 mouse mode）均无 IPC 发送、会话无变化；Ctrl+F 搜索高亮、复制到剪贴板、滚动回滚均正常且 PTY 尺寸不变（`session.status` 前后一致）；窗口缩放不改变 PTY cols/rows。

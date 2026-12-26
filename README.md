@@ -43,7 +43,7 @@ cargo build --release --manifest-path apps/gui/src-tauri/Cargo.toml --features c
 ## 快速使用
 
 - 启动 GUI：`rshell-gui.exe`（daemon 由 CLI/GUI 自动拉起）。
-- CLI 示例：`rshell new user@example.com --name test --no-show --json`、`rshell run -s test --json -- "uname -a"`、`rshell list --json`、`rshell show -s test --json`。
+- CLI 示例：`rshell new user@example.com --name test --show --json`、`rshell run -s test --json -- "uname -a"`、`rshell list --json`、`rshell show -s test --json`。
 - Agent 使用指南：见 `skills/rshell/SKILL.md`（安装后位于所选 Agent skills 目录）。
 - 无头运行与观察窗口见 `docs/design/05-agent-cli.md`、`06-agent-observer-window.md`。
 - 配置文件、密钥与日志位于 `%LOCALAPPDATA%\RShell`；凭据保存在 Windows Credential Manager（`RShell/<ref>`）。

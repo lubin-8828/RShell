@@ -115,10 +115,10 @@
 | `ui.window_locate` | GUI→daemon | `{ hwnd }`：按原生窗口句柄查找已登记的 RShell GUI 主窗口；返回 `{ window_id: string\|null, is_self: boolean }`（`is_self` 表示目标窗口属于当前 GUI 连接或即当前窗口），未命中返回 `window_id=null`；仅 GUI 主窗口连接可调用 |
 | `ui.drag_hover` | GUI→daemon | `{ target_window_id, source_window_id, session_id, x, y, active }`：来源窗口向目标窗口发送拖拽悬停/离开（`active=false` 清除高亮）；daemon 校验 `source_window_id` 与当前连接匹配且目标窗口已登记，向目标连接发送事件 `ui.drag_over`（payload 为 `{ source_window_id, session_id, x, y, active }`，其中 `x`/`y` 为光标相对目标窗口客户区的 CSS 坐标）；仅 GUI 主窗口连接可调用 |
 | `ui.drag_drop` | GUI→daemon / daemon→GUI 事件 | 请求（来源窗口连接）：`{ target_window_id, source_window_id, session_id, x, y }`；daemon 校验来源连接拥有该 GUI 用户会话且目标窗口已登记，向目标连接发送同名 `ui.drag_drop` 事件（payload `{ source_window_id, session_id, x, y }`）；目标窗口按落点执行合并或四边分屏并可随后迁移归属；仅 GUI 主窗口连接可调用 |
-| `ui.show_session` | CLI→daemon | 对应 `rshell show -s <id>` / `--show`：强制显示观察窗口并聚焦页签（清除抑制、必要时拉起 GUI） |
-| `ui.observer_opened` | GUI→daemon | 观察窗口被打开/手动打开：解除抑制并持久化 |
-| `ui.observer_closed` | GUI→daemon | 观察窗口被用户关闭/正常退出：进入抑制并持久化 |
-| `ui.command` | daemon→GUI 事件 | `ensure_observer {target, focus, reason}`：要求 GUI 新建/显示观察窗口并定位页签 |
+| `ui.show_session` | CLI→daemon | 对应 `rshell show -s <id>` / `--show`：强制显示观察窗口并聚焦页签（清除抑制；已有已打开观察窗口连接时仅向观察窗口发 `ui.command`，否则拉起独立 `rshell-gui.exe --observer` 进程——即使主窗口连接已存在，也不把主窗口当作观察窗口） |
+| `ui.observer_opened` | 观察窗口连接→daemon | 仅 `client="observer"` 的观察窗口连接可上报；解除抑制并持久化，登记到 `open_gui`；主窗口连接上报返回 `PERMISSION_DENIED` |
+| `ui.observer_closed` | 观察窗口连接→daemon | 仅 `client="observer"` 的观察窗口连接可上报；用户关闭整个观察窗口/正常退出时进入抑制并持久化（多观察窗口时仅最后一个关闭才置抑制）；主窗口连接上报返回 `PERMISSION_DENIED` |
+| `ui.command` | daemon→观察窗口连接事件 | `ensure_observer {target, focus, reason}`：仅发给 `open_gui` 中已打开的观察窗口连接，要求显示/聚焦观察窗口并定位页签；主窗口连接不会收到 |
 | `notify` | daemon→GUI 事件 | 非会话终端事件（触发规则通知、日志写入错误等，`kind: trigger\|log_error\|log_warning`；payload 见文档 11）；Zmodem 进度/提示走 `zmodem.*` 事件 |
 
 ### 2.4.4 Xshell 工具与配置（详见文档 08–11）
@@ -186,7 +186,7 @@
 | `session.list` / `session.status` | CLI：agent 列表；GUI：agent 元数据（用于观察页签列表） | GUI：自己连接拥有的用户会话；CLI：不可见 |
 | `session.kill` | CLI 可（销毁 Agent 会话） | 仅当前 owner GUI 连接可（关闭用户会话）；GUI 永远不能 kill Agent 会话 |
 | `ui.show_session` | CLI 可（显示观察页签） | 不允许（无意义） |
-| `ui.observer_opened` / `ui.observer_closed` | GUI 可 | GUI 可（仅影响观察窗口抑制状态） |
+| `ui.observer_opened` / `ui.observer_closed` | 不允许（CLI 无观察窗口） | 仅 `client="observer"` 的观察窗口连接可；主窗口连接（`client="gui"`）返回 `PERMISSION_DENIED`（只有观察窗口能上报打开/关闭状态） |
 | `sftp.*` / `zmodem.*` / `logs.*` / `config.*` / `local.shells` / `keys.*` / `knownhosts.*` / `creds.*` / `lock.*` / `quickcmd.*` / `highlight.*` / `trigger.*` / `import.xshell` | GUI 可；CLI 仅 `daemon.*`/`hello`/会话控制相关（不开放配置写；Agent 会话不提供 GUI 控制/日志/Zmodem/SFTP 能力） | GUI 可（目标会话须为用户会话且为本连接所有；Zmodem 仅用户 SSH 会话，日志允许用户本地会话） |
 
 补充规则：
@@ -217,7 +217,7 @@
 
 ### 2.7.3 观察窗口（OBS）
 
-`observer.subscribe` 的完整快照/续流流程见 2.5.1 与文档 06；daemon 不向 GUI 提供任何 Agent 会话写操作。`ui.show_session` 不清空/不改变会话内容，只影响窗口显示与抑制状态。
+`observer.subscribe` 的完整快照/续流流程见 2.5.1 与文档 06；daemon 不向 GUI 提供任何 Agent 会话写操作。`ui.show_session` 不清空/不改变会话内容，只影响窗口显示与抑制状态。daemon 的 `gui_conns` 记录所有 GUI 窗口连接并标记 `is_observer`（`client="observer"`）；`open_gui` 只能包含已上报 `ui.observer_opened` 的 observer 连接，`ui.show_session`/自动弹出在 `open_gui` 为空时拉起独立观察进程，而不是向 `gui_conns` 中的主窗口广播 `ui.command`。
 
 ## 2.8 安全与诊断约束
 

@@ -45,7 +45,7 @@ RShell 同时服务两类使用者：
 │  └──────────────────────────────────────────────────────────────────┘   │
 │      ▲ Named Pipe JSONL (role 校验)                                      │
 │      │                                                                  │
-│  rshell-gui.exe (Tauri 2, 单实例, 多 WebviewWindow)                      │
+│  rshell-gui.exe (Tauri 2, 每窗口独立进程, 单 WebviewWindow)             │
 │      ├─ 主窗口 "main": 用户 Xshell 界面（用户会话可交互）                 │
 │      ├─ 观察窗口 "observer": Agent 会话只读页签（Observer 角色）          │
 │      └─ Rust bridge: 持有到 daemon 的 IPC 连接，转发 Tauri 命令/事件       │
@@ -58,7 +58,7 @@ RShell 同时服务两类使用者：
 
 - 全部进程以**当前 Windows 用户**身份运行，不需要管理员权限（NFR-03、NFR-05）。
 - `rshelld.exe` 通过登录自启（注册表 Run）与 CLI/GUI 按需拉起两条路径启动，命名互斥量保证单实例（SRV-01）。
-- `rshell-gui.exe` 为单实例 Tauri 应用；主窗口与观察窗口是同一进程内的两个 WebviewWindow，共享一个到 daemon 的连接（GUI 也可为不同 webview 维护独立订阅，但控制器连接绑定为 GUI 连接）。
+- `rshell-gui.exe` 每个窗口一个独立进程、单 WebviewWindow、独占一条 daemon 连接（08 §8.1.2）：主窗口进程握手 `client="gui"` 并携带唯一 `window_id`；观察窗口进程以 `--observer` 启动、握手 `client="observer"`（`window_id="observer"`），不创建托盘也不拥有用户会话。观察窗口独立于主窗口运行；主窗口存在且隐藏/最小化时，若观察窗口未打开，daemon 仍拉起独立观察进程。
 - CLI 允许任意多个同时运行；它们通过各自的 pipe 连接访问同一 daemon。
 
 ## 1.3 Cargo Workspace 与目录结构
@@ -210,7 +210,7 @@ rshell-gui(src-tauri) → rshell-types, rshell-proto（GUI bridge 只做 IPC 客
 | `rshell-zmodem` | Zmodem 协议编解码/状态机与文件读写回调 | 会话路由（由 rshell-core 调用） |
 | `rshell-daemon` | 进程生命周期、单实例、token、PipeServer、模块装配、UiCoordinator、配置/凭据/密钥/规则 IPC 处理器、崩溃前清理尽力而为 | 具体会话算法 |
 | `rshell-cli` | 参数解析、ensure-daemon、请求构建、输出/JSON/NDJSON、退出码、`--show/--no-show` 语义到请求字段的映射 | 直接操作 SSH/PTY/SQLite |
-| `rshell-gui`（src-tauri） | 窗口管理（main/observer）、pipe 客户端、Tauri 命令与事件桥、托盘、单实例、剪贴板/文件对话框、锁屏覆盖 | 会话/凭据/配置直接访问（全部经 daemon） |
+| `rshell-gui`（src-tauri） | 窗口管理（main/observer，每窗口独立进程）、pipe 客户端、Tauri 命令与事件桥、托盘（仅首个主窗口）、剪贴板/文件对话框、锁屏覆盖 | 会话/凭据/配置直接访问（全部经 daemon） |
 | `apps/gui/src` | 主界面、终端渲染、观察页签、SFTP/密钥/规则/设置界面、i18n、主题、高亮渲染 | SSH/后台逻辑 |
 
 ## 1.8 全局约定
@@ -234,8 +234,8 @@ rshell-gui(src-tauri) → rshell-types, rshell-proto（GUI bridge 只做 IPC 客
 
 ### 1.9.2 观察窗口打开与续流（OBS-01/02/07）
 
-1. GUI 启动后连接 daemon（必要时 ensure-daemon），注册为 GUI 连接（同用户 token）。
-2. 用户手动打开观察窗口或 daemon 发来 `ui.command` 事件 `ensure_observer { target, focus, reason }`：GUI 创建/显示 `observer` WebviewWindow，向 daemon 发送 `ui.observer_opened` 并获取活跃 Agent 会话列表；对每个可见页签发送 `observer.subscribe`（role=observer）。
+1. 观察窗口由独立进程 `rshell-gui.exe --observer` 启动并连接 daemon（必要时 ensure-daemon），以 `client="observer"` 注册为观察连接（同用户 token）；daemon 的 `ObserverCoordinator` 在 `gui_conns` 中将其标记 `is_observer=true`，并在 `ui.observer_opened` 后将其加入 `open_gui`。
+2. 当没有已打开的观察窗口连接时，daemon（新建 Agent 会话自动路径或 CLI `ui.show_session`）拉起独立观察进程；观察进程创建/显示 `observer` WebviewWindow，向 daemon 发送 `ui.observer_opened` 并获取活跃 Agent 会话列表；对每个可见页签发送 `observer.subscribe`（role=observer）。若观察窗口已打开，daemon 仅向 `open_gui` 中已打开的观察窗口连接发送 `ui.command ensure_observer { target, focus, reason }`，不会发给主窗口连接。
 3. daemon 校验角色后注册订阅，发送 `snapshot.begin/chunk/end` 与后续 `term.output`；GUI 先应用快照再回放缓冲事件。
 4. 用户关闭观察窗口：GUI 先发送 `ui.observer_closed`（daemon 置抑制并持久化），再销毁窗口/订阅连接；daemon 会话继续运行（OBS-05/06）。
 
@@ -258,7 +258,7 @@ rshell-gui(src-tauri) → rshell-types, rshell-proto（GUI bridge 只做 IPC 客
 | Agent 会话仅内存态、无历史/日志 | 明确需求（SRV-04、OBS-08、CLI-13）：关闭即消失，避免 Agent 会话内容被意外持久化；同时避免数据库/日志写入成为高频输出的瓶颈 | 落盘 SQLite/文件：违背需求且带来清理/隐私问题 |
 | 影子终端在 daemon，GUI xterm 只做显示 | capture/wait/重开快照不依赖 GUI；CLI 与 GUI 看到同一终端状态；关闭观察窗口后一切继续工作（OBS-05/07、TERM-07） | 从 GUI xterm 抄屏：无 GUI 时无法 capture；快照不一致 |
 | 观察者只读在协议/daemon 强制，而非仅前端禁用 | 满足 OBS-03 的安全边界；GUI 观察连接没有任何写操作可调用；权限矩阵集中在一处 | 只在前端禁输入：绕过前端即可控制 Agent 会话 |
-| 观察窗口独立于主窗口，单 GUI 进程 | 需求要求独立窗口（OBS-01）；主窗口关闭最小化到托盘/退出不影响 Agent 会话；单进程可共享 daemon 连接与托盘 | 把 Agent 页签混在主窗口：用户关闭主窗口或布局变化影响观察；多进程 GUI 增加单实例与连接复杂度 |
+| 观察窗口独立于主窗口，每窗口独立 GUI 进程 | 需求要求独立窗口（OBS-01）；主窗口关闭最小化到托盘/退出不影响 Agent 会话；主窗口已运行但观察窗口未开时，daemon 可独立拉起 `--observer` 进程并等待其确认，避免把主窗口误当观察窗口；每个进程单连接简化窗口/会话所有权 | 把 Agent 页签混在主窗口：用户关闭主窗口或布局变化影响观察；同一进程多 Webview 共享连接导致观察窗口无法按连接确认打开（曾造成 `show` 超时） |
 | 配置/凭据操作统一经 daemon | 单写者避免 SQLite 多进程锁冲突；凭据只在 daemon 内存与系统中流转；CLI 与 GUI 得到一致的配置视图（文档 11） | GUI 直写 SQLite：锁竞争、迁移不一致；GUI 直读 Credential Manager：边界扩大 |
 | 前端 React/TS、后端 Rust 的分层 | 与需求指定技术路线一致；Rust 处理协议/并发/SSH/PTY，TS 侧重交互 | 全 Rust GUI（egui/Slint 生态与 Xshell 级界面组件成本高）；Electron（体积/内存明显更大） |
 

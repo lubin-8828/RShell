@@ -429,9 +429,9 @@ async fn cmd_new(args: NewArgs, json: bool, verbose: bool, quiet: bool) -> RpcRe
                 return Err(invalid("--cwd 不能为空"));
             }
         }
-        let show_param = if args.show {
-            Some(true)
-        } else if args.no_show {
+        // `--show` 的显式弹出统一由 finish_new 的 ui.show_session 完成；
+        // 这里传 show:false 跳过 session.create 的自动拉起，避免拉起两个观察进程。
+        let show_param = if args.no_show || args.show {
             Some(false)
         } else {
             None
@@ -564,9 +564,9 @@ async fn cmd_new(args: NewArgs, json: bool, verbose: bool, quiet: bool) -> RpcRe
         keepalive_secs: None,
         term_type: None,
     };
-    let show_param = if args.show {
-        Some(true)
-    } else if args.no_show {
+    // 同 local 分支：--show 由 finish_new 的 ui.show_session 独占执行，
+    // session.create 不再自动拉起观察进程。
+    let show_param = if args.no_show || args.show {
         Some(false)
     } else {
         None

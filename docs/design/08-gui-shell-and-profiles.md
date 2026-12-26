@@ -11,7 +11,7 @@
 ### 8.1.1 分层
 
 ```
-rshell-gui (Tauri 2 进程, 单实例)
+rshell-gui (Tauri 2, 每窗口独立进程，单 WebviewWindow)
 ├── Rust 后端 (src-tauri)
 │   ├── GuiBridge：独占一条到 rshelld 的 GUI 连接（Named Pipe JSON Lines），
 │   │   负责握手、request/response 路由、事件分发到各 Webview 窗口、断线重连
@@ -42,7 +42,7 @@ rshell-gui (Tauri 2 进程, 单实例)
 ### 8.1.2 多进程窗口模型
 
 - 每个主窗口由独立的 `rshell-gui.exe` 进程承载，并独占一条 daemon GUI 连接（`client_kind="gui"`，握手携带 `window_id`）；不再依赖 Tauri single-instance 插件做窗口复用。
-- 主窗口均以固定 label `main` 创建，窗口标题为 `RShell`；窗口 `window_id` 由启动参数决定：主窗口为 `win-<pid>-<nanos>`，观察窗口为 `observer`（独立窗口，标题 `RShell 观察窗口`，见 06 文档）。
+- 每个 GUI 窗口由独立 `rshell-gui.exe` 进程承载、每进程单 WebviewWindow、独占一条 daemon 连接（见 8.1.2）：主窗口以固定 label `main` 创建，标题 `RShell`，`window_id` 由启动参数决定 `win-<pid>-<nanos>`，握手 `client="gui"`；观察窗口由独立进程 `rshell-gui.exe --observer` 启动，窗口标题 `RShell 观察窗口`，`window_id="observer"`，握手 `client="observer"`，不创建托盘、不拥有用户会话（见 06 文档）。主窗口已运行（可见/最小化/隐藏到托盘）且观察窗口未打开时，daemon 仍拉起独立观察窗口进程。
 - 首个主窗口（不带 `--new-window`/`--attach-session` 参数，`primary=true`）创建系统托盘；后续 `--new-window` 主窗口 `primary=false`，不创建托盘。`--attach-session <session_id>` 用于“分离到新窗口”。
 - 每个主窗口拥有独立 React 根、独立标签/布局状态；`profileStore`/`settingsStore` 通过 daemon 配置保持一致，跨窗口变更以 daemon 广播事件（`config.changed`、见 8.9）刷新。
 - 窗口加载后调用 `ui.window_opened { window_id }` 登记自身并接收该窗口所属的用户会话；窗口真正关闭时调用 `ui.window_closed { window_id }`，daemon 关闭该窗口拥有的所有用户会话（Agent 会话不受影响；见 8.8 与 02 第 2.6 节）。
@@ -372,7 +372,7 @@ interface TabModel {
 - 真正退出入口：主窗口托盘“退出”、菜单 文件 > 退出、附加主窗口关闭确认、系统关机/注销（Tauri ExitRequested 捕获）。流程（仅作用于当前 GUI 进程及其连接）：
   1. 若本窗口存在已连接/连接中的用户会话，非直接退出入口（关闭附加窗口/退出确认）弹出确认对话框：“退出将断开 N 个用户会话；由 Agent 创建的后台会话不受影响，将继续在后台运行。”→ 确认/取消。
   2. 确认后对本连接已登记窗口发送 `ui.window_closed { window_id }`，daemon 关闭该连接拥有的用户会话、释放 SSH/PTY 与 SFTP 通道；同时取消进行中的用户认证。
-  3. 若当前进程拥有观察窗口，按其关闭规则处理（`ui.observer_closed` / 断开连接进入抑制并持久化；退出视为用户关闭观察窗口）。
+  3. 观察窗口关闭由独立 observer 进程按 06 文档自行处理（用户关闭整个窗口时上报 `ui.observer_closed` 并持久化抑制；异常断线只清运行时状态）；主窗口进程退出/隐藏不关闭观察窗口，观察窗口进程也不影响主窗口与任何 Agent 会话。
   4. 保存窗口布局/设置（已防抖保存，退出前 flush），断开与 daemon 的连接，销毁托盘与窗口，进程退出码 0。其他独立主窗口进程及其用户会话、Agent 会话均不受影响。
   - **Agent 会话不因 GUI 退出而结束**（SRV-02/SRV-06）：daemon 保持运行，CLI 会话/TTL 继续；下次 GUI 启动重新连接 daemon 可再次观察 Agent 会话（若观察窗口未抑制/用户手动打开，06 文档）。
 - 系统关机/会话注销：Windows 向各 GUI 进程发关闭信号，GUI 尽快执行退出清理（`ui.window_closed` 关闭用户会话、断开 GUI、flush 配置；daemon 由系统服务管理器停止时释放所有会话，SRV-06）；不阻塞关机超过 3s，超时强制退出但 daemon 仍在系统退出时终止（所有会话丢失符合定义）。

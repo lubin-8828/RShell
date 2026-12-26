@@ -227,7 +227,7 @@ MasterPasswordHash = Argon2id PHC（v19, m=65536KiB, t=3, p=1, salt16, out32）�
 1. `rshell new ...` 解析参数并本地校验 → 连接 Named Pipe；失败则自动拉起 `rshelld.exe`（DETACHED_PROCESS，50ms→500ms 退避，总 10s）并重试 token 握手。
 2. daemon 校验 token/角色；按参数校验 SSH 连接链（直连/代理/跳板）→ 主机密钥策略校验（未知按 GUI/CLI 规则）→ 认证链（publickey/cert/agent/password/keyboard-interactive；交互提示经 `auth.prompt`，CLI TTY/`--stdin-answers` 或返回 `AUTH_INTERACTIVE_REQUIRED`）。
 3. daemon 建立 SSH 连接 + PTY 交互 shell，探测 ShellKind，启动 `SessionActor`（影子终端/订阅/TTL/RunManager），返回 `session_id`（与名称）。
-4. 若 GUI 自动弹出未被抑制（`observer.suppressed=false`）且未指定 `--no-show`：daemon 按 06 §6.2.3 发布 `ui.command ensure_observer` 确保 GUI 启动并聚焦该页签；无图形/失败时静默继续，CLI 成功。
+4. 若自动弹出未被抑制（`observer.suppressed=false`）且未指定 `--no-show`：daemon 若没有已打开的观察窗口连接，则拉起独立 `rshell-gui.exe --observer` 进程（即使主窗口已在运行/隐藏到托盘）确保观察窗口打开；若观察窗口已打开则只向观察窗口连接发 `ui.command ensure_observer` 增量加页签；无图形/失败时静默继续，CLI 成功。
 5. 详见 05 §5.3/§5.4、01 §1.9.1、06 §6.2.3。
 
 ### 6.2 `run` / 交互原语（M0）
@@ -238,7 +238,7 @@ MasterPasswordHash = Argon2id PHC（v19, m=65536KiB, t=3, p=1, salt16, out32）�
 
 ### 6.3 观察窗口打开、快照续流与抑制（M1）
 
-1. 首次满足条件：daemon 检查抑制状态（settings `observer.suppressed`）→ 未抑制则请求 GUI 启动/聚焦（`ui.command ensure_observer`，无图形 5s 超时、60s 冷却）；用户关闭观察窗口后 GUI 上报 `ui.observer_closed` 并由 daemon/GUI 持久化 `suppressed=true`；此后默认不再自动弹出；GUI 不提供手动打开入口，仅 `--show`/`rshell show` 显式上报 `ui.observer_opened` 并解除抑制。
+1. 首次满足条件：daemon 检查抑制状态（settings `observer.suppressed`）→ 未抑制且没有已打开观察窗口连接时，拉起独立观察进程 `rshell-gui.exe --observer`（无论主窗口是否已运行/隐藏；无图形自动路径静默、60s 冷却；显式 `show` 等待 `ui.observer_opened` 5s 超时）；已有已打开观察窗口时仅向观察窗口连接下发 `ui.command ensure_observer`。用户关闭观察窗口后只有 `client="observer"` 的观察窗口连接可上报 `ui.observer_closed` 并由 daemon/GUI 持久化 `suppressed=true`（多观察窗口最后关闭才抑制）；此后默认不再自动弹出；GUI 不提供手动打开入口，仅 `--show`/`rshell show` 显式解除抑制并自行拉起/聚焦独立观察窗口。
 2. 页签打开/重开：`observer.subscribe` 建立订阅 → daemon 生成 `snapshot.begin(seq=S)` → 分块 `snapshot.chunk`（≤256KiB）→ `snapshot.end(S)`；期间新输出按 `seq > S` 进入订阅队列；客户端先装载快照再回放后续事件，保证不丢/不重/不错位；队列满/断流由 `sub.resync_required` 触发重订阅。
 3. 只读双重强制：协议层 GUI 对 Agent 会话仅允许只读操作（写/控制/关闭均 `PERMISSION_DENIED`）；界面层 xterm 禁用 stdin/粘贴/控制快捷键，仅保留本地滚动/复制/Ctrl+F 搜索；观察窗口/页签 resize 永不发送给 PTY；关窗只解除订阅，不影响会话/TTL/CLI。
 4. 会话结束（TTL/kill/SSH 断线）：页签立即移除（可短暂原因提示），daemon 丢弃全部缓冲，不提供历史/回放/日志；重开窗口或重启 daemon 均不可恢复。
@@ -269,7 +269,7 @@ IPC 仅本机 Named Pipe + 当前用户 DACL + 每请求随机 token；观察只
 | **IPC：Windows Named Pipe + JSONL** | 仅本机、天然用户隔离、免端口/TLS；JSONL 易调试/演进、满足 NFR-01 本地延迟；放弃 TCP/WebSocket（暴露面/额外认证）。 |
 | **双终端引擎：daemon 影子终端（alacritty_terminal）+ GUI xterm.js** | capture/wait/快照必须在无 GUI 时独立工作且与 GUI 一致；影子终端保证 daemon 侧真实状态，xterm.js 负责高质量渲染；固定语料一致性测试防分叉。 |
 | **观察窗口只读「协议 + 界面」双重强制** | 仅 UI 只读可被 IPC 绕过；仅协议只读无法防误触/粘贴；daemon 权限矩阵为权威，界面纵深防御并保留本地查看；观察窗口不使用 `session.input` 路径。 |
-| **观察窗口抑制状态机（settings `observer.suppressed`）** | 用户关闭窗口是明确意图，不能每次 CLI 调用再弹；仅显式 `--show`/`rshell show` 才解除（GUI 不提供手动入口）；无图形环境静默/冷却避免阻塞 Agent；状态持久化跨 GUI 重启。 |
+| **观察窗口独立进程 + 抑制状态机（settings `observer.suppressed`）** | 每个 GUI 窗口一条进程和连接，观察窗口由 `rshell-gui.exe --observer` 独立承载并上报 `client="observer"`；主窗口存在时 daemon 也必须按连接角色判断并拉起独立观察窗口，避免把主窗口误当观察窗口（曾导致 `rshell show` 超时）。用户关闭窗口是明确意图，不能每次 CLI 调用再弹；仅显式 `--show`/`rshell show` 才解除（GUI 不提供手动入口，且不要求预先启动主窗口）；无图形环境静默/冷却避免阻塞 Agent；状态持久化跨 GUI 重启。 |
 | **TTL 语义：等待/交互操作暂停，观察/查询不续期** | 防止 Agent 正在 `run`/`wait` 或 CLIAgent 需要交互时被误杀，同时避免用户观看/轮询无限续命；超时销毁无历史符合需求“关闭即看不见”。 |
 | **`run` 单会话串行 + `--queue`，等待期允许原语并暂停 TTL** | 保证输出/退出码不错配；v`im/sudo/top/REPL` 需要 `run` 等待期间用 `send/capture/wait/signal` 交互，不能简单粗暴锁死；`SESSION_BUSY` 给默认快速失败语义。 |
 | **ShellTracker 用私有 OSC 6973 完成标记 + shell 适配** | 普通提示符正则不可靠（多行/主题/自定义 PS1）；私有标记可精确取退出码且不污染可见终端（被影子终端拦截，不进入用户显示/日志）；按 shell 探测并 `--shell` 覆盖。 |

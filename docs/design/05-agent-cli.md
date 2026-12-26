@@ -138,7 +138,7 @@ rshell new --local [--shell auto|powershell|cmd|wsl[:distro]] [--cwd <dir>] [opt
 
 本地会话 `local=true`、`host/port/user` 为 null，增加 `local_shell` 字段；认证失败/未知主机等错误时 stdout 输出错误对象（5.8），stderr 输出人类可读原因。
 
-- 创建成功后 daemon 依据 `ui` 策略与抑制状态决定是否自动拉起/弹出观察窗口（06 文档）；**自动弹出失败绝不使 `new` 失败**（CLI-10：无图形环境或 GUI 启动失败静默继续）。`--show` 时见 5.6 的 `show` 语义（创建后尽力显示并给出警告，不撤销已创建会话）；`--no-show` 强制本次不触发自动弹出（且不改变抑制状态）。
+- 创建成功后 daemon 依据 `ui` 策略与抑制状态决定是否自动拉起/弹出观察窗口（06 文档）；**自动弹出失败绝不使 `new` 失败**（CLI-10：无图形环境或 GUI 启动失败静默继续）。`--show` 统一走 5.6 的 `ui.show_session` 单一路径（`session.create` 请求中 `show:false` 仅跳过自动拉起，创建成功后尽力显示并给出警告，不撤销已创建会话），不得自动拉起与显式 show 各启一个观察进程；`--no-show` 强制本次不触发自动弹出（且不改变抑制状态）。
 
 ---
 
@@ -238,7 +238,7 @@ rshell capture -s <target> [--scope screen|scrollback|all] [--ansi] [--json]
 
 ### 5.6.7 `rshell show`（CLI-11）
 
-- `rshell show -s <target> [--json]`：调用 `ui.show_session {target, force:true}`。daemon 清除观察窗口“不自动弹出”抑制状态，确保 GUI 运行并显示/聚焦该会话观察页签（06 文档）；窗口尚未打开时拉起 GUI 并等待连接确认（`ui.observer_opened`，超时 5s），窗口已打开时发送 `ui.command ensure_observer{target, focus:true}` 后立即返回（聚焦异步完成）。成功后退出 0；无图形环境/GUI 启动失败/确认超时返回 `GUI_UNAVAILABLE`（退出 255，`--json` 错误对象）。目标会话不存在 → `SESSION_NOT_FOUND`。不得改变会话终端内容/尺寸/PTY 状态（OBS-07）。
+- `rshell show -s <target> [--json]`：调用 `ui.show_session {target, force:true}`。daemon 清除观察窗口“不自动弹出”抑制状态，确保显示/聚焦该会话观察页签（06 文档）；**没有已打开的观察窗口时，无论主窗口是否已运行/最小化/隐藏到托盘，都拉起独立的 `rshell-gui.exe --observer` 进程并等待该观察窗口连接确认（`ui.observer_opened`，超时 5s）；只有已有打开观察窗口时才发送 `ui.command ensure_observer{target, focus:true}` 后立即返回（聚焦异步完成），绝不把主窗口连接当作观察窗口。** 成功后退出 0；无图形环境/GUI 启动失败/确认超时返回 `GUI_UNAVAILABLE`（退出 255，`--json` 错误对象）。目标会话不存在 → `SESSION_NOT_FOUND`。不得改变会话终端内容/尺寸/PTY 状态（OBS-07）。
 - `run/send/capture/wait/new` 的 `--show` 选项：操作前/后（new 在创建后）调用同一 `ui.show_session force`，但采用**尽力而为**：失败只在 stderr 打印警告（`--json` 时警告仍走 stderr），操作本身继续并按自身结果返回退出码；`--no-show` 与 `--show` 互斥。
 
 ### 5.6.8 `rshell kill` / `rshell close`（CLI-12）
@@ -333,5 +333,5 @@ rshell kill -s <id|name> [--json]
   - 会话矩阵：new→list/status→run 连续复用（SSH 登录计数为 1）→send/capture/wait/signal/resize 操作各交互场景→kill 幂等→复用 `SESSION_NOT_FOUND`。
   - `run --json` stdout 为单 JSON 且不含日志；`--follow` 输出有效 NDJSON 且末行 result；timeout 返回 124 且远端命令仍在运行（随后 signal 结束）；输出截断 `truncated=true`；`--queue` FIFO 与排队取消。
   - TTL 缩短配置下：等待中的 `wait`/`run` 不超时销毁、观察轮询（列表/状态/show）不续命、到期后 `status` 返回不存在。
-  - `--show` 强制拉起 GUI/清抑制（有 GUI 环境）与 `rshell show` 无 GUI 时 `GUI_UNAVAILABLE`；`--no-show` 不创建窗口。
+  - `--show`/`rshell show` 强制清抑制并自行拉起独立观察窗口进程（即使主窗口已运行/隐藏到托盘，有 GUI 环境），无 GUI 时 `GUI_UNAVAILABLE`；`--no-show` 不创建或显示窗口。
   - broken pipe（`rshell capture | head -c 10`）不 panic、stdout 纯净。
