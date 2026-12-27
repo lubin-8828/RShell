@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v2.3（2026-12-27：文档一致性同步，更新需求基线/范围说明，并按 `terminal.ts` 实际实现更新高亮渲染断言：前端匹配、2000 行、150ms debounce、非单元格互斥） |
-| 依据 | `docs/REQUIREMENTS.md` v1.6（当前 82 条；M3 范围：SFTP-01..05、TOOL-01..04、TOOL-06..08）；`docs/design/00`、`02`、`04`、`08`、`09`、`10`、`11`、`12` |
+| 文档版本 | v2.4（2026-12-27：同步需求基线 v1.15/85 条与 CLI-15 权限边界——CLI 经 `rshell api` 可管理配置/规则/密钥/凭据/lock/import 等，SFTP/Zmodem 限自有 Agent SSH 会话，`logs.*` Agent 拒绝；保留 v2.3 高亮渲染断言同步） |
+| 依据 | `docs/REQUIREMENTS.md` v1.15（当前 85 条；M3 范围：SFTP-01..05、TOOL-01..04、TOOL-06..08，并同步 CLI-15 能力对等与权限边界）；`docs/design/00`、`02`、`04`、`05`、`08`、`09`、`10`、`11`、`12` |
 | 被测版本 | workspace debug + 临时独立发布版（`custom-protocol` 内嵌前端）；前端 `npm run build --prefix apps/gui`；最终安装包/便携包 |
 | 测试环境 | Windows x64（Rust 1.96.0、Node 24.14.0、WebView2、NSIS 3）；远程 VM `test-host:22`（root；密码仅测试脚本运行时从 `<test-password-file>` 读取，不打印/不落盘） |
 | 执行方式 | Rust 单元测试 + CLI/Named Pipe JSON-RPC + WebView2 CDP 自动化（点击/文件夹树/右键菜单/文本与计算样式断言）+ 截图 + VM 端命令核验 + 代码审查 |
@@ -49,12 +49,12 @@
 | M3-SFTP-11 | `sftp.transfer.start` 本地上传小文件、大文件、空文件、含中文文件名 | 任务创建并到 completed；远端内容逐字节一致；进度到 100% | 通过（GUI 上传 Cargo.toml 2.2KB） |
 | M3-SFTP-12 | `sftp.transfer.start` download 正常、覆盖、跳过、自动重命名 | overwrite/skip/rename 三策略均产生预期本地文件；skip 不覆盖 | 通过（接口+代码） |
 | M3-SFTP-13 | 冲突策略 resolve_conflict 逐个选择/ApplyAll | 队列阻塞在冲突时选择生效；批量应用规则一致 | 通过（接口/代码） |
-| M3-SFTP-14 | 传输中 cancel / cancel_all / clear_finished | 任务进入 cancelled，临时文件清理；clear_finished 仅清理终态；不影响运行中任务 | 通过（接口/代码） |
+| M3-SFTP-14 | 传输中 cancel / cancel_all / clear_finished（所有连接均需 `sessionId` 并按 owner 校验；cancel 的 `transferId` 须属于该会话） | 任务进入 cancelled，临时文件清理；clear_finished 仅清理该会话终态；不影响运行中任务；缺少 sessionId 返回 `INVALID_ARGUMENT`，非自有会话/跨会话 transferId 被拒绝 | 通过（接口/代码；v1.15 权限加固） |
 | M3-SFTP-15 | 传输错误：本地文件不存在、远端目标目录不存在、磁盘空间/权限失败 | 任务 failed 带错误信息，列表保留失败项，后续任务继续 | 通过（接口/代码） |
 | M3-SFTP-16 | 目录递归传输/上传选中的目录分支、跳过符号链接目录 | 递归复制文件；符号链接目录跳过；链接文件传目标内容 | 通过（代码路径，真实目录样本接口复验） |
 | M3-SFTP-17 | 队列并发：单会话 1/2/3/4 配置，全局 4，超出排队 | 并发不超过配置；其余 queued；完成自动调度后续任务 | 通过（接口/代码） |
 | M3-SFTP-18 | 进度节流：>100ms 上报间隔、小文件快速完成、取消后不再上报 | 事件/列表进度单调不越界；completed 最终 100%；取消后无迟到进度 | 通过（代码/接口） |
-| M3-SFTP-19 | `sftp.transfer.list` 请求传输列表在任务前/中/后、会话不存在 | 任务快照齐全；会话不存在返回 SESSION_NOT_FOUND | 通过（接口） |
+| M3-SFTP-19 | `sftp.transfer.list` 请求传输列表在任务前/中/后、缺少 sessionId、会话不存在/非自有 | 仅返回该 sessionId 对应会话的任务快照；缺少 sessionId `INVALID_ARGUMENT`；会话不存在返回 SESSION_NOT_FOUND；CLI 仅可查自有 Agent SSH 会话，非自有/用户会话拒绝 | 通过（接口；v1.15 权限加固） |
 | M3-SFTP-20 | 传输取消后清理 `.part`/远端临时文件，清理失败分支 | 尽力清理并记录错误信息；任务仍为 cancelled/failed，会话可继续操作 | 通过（代码） |
 | M3-SFTP-21 | `sftp.file.read` 正常 UTF-8/GBK/Big5/UTF-16LE/Shift_JIS、含 BOM、CRLF/LF/CR | 返回 `path/content/encoding/newline/mtime/size`，内容与换行保留 | 通过（接口/代码） |
 | M3-SFTP-22 | `sftp.file.read` >5MiB、含 NUL、控制字符占比 >30%、空文件 | 超限/二进制返回 `SFTP_UNSUPPORTED` 或约定错误；空文件可打开保存 | 通过（接口/代码） |
@@ -103,7 +103,7 @@
 | M3-QC-12 | 多标签切换活跃会话，点击同一命令 | 仅发送到当前激活页签；未激活会话不受影响 | 通过（代码） |
 | M3-QC-13 | 分组选择切换、空分组显示 | 下拉切换展示对应按钮；空分组的空态不崩溃 | 通过（GUI 代码） |
 | M3-QC-14 | 管理弹窗打开/关闭/切换分组/取消编辑 | 关闭保留当前选中分组；取消回滚未保存编辑；不重复提交 | 通过（GUI 代码） |
-| M3-QC-15 | 快速命令接口权限：observer / CLI 连接调用 quickcmd.* | 按 02 权限矩阵返回 PERMISSION_DENIED | 通过（接口/代码） |
+| M3-QC-15 | 快速命令接口权限：observer / CLI 调用 quickcmd.* | observer → `PERMISSION_DENIED`；CLI 经 `rshell api quickcmd.*` 可管理分组/命令（同用户配置，v1.15），但仍不能向 GUI 用户会话发送；发送仍限活跃用户交互会话 | 通过（权限矩阵更新；v1.15 隔离 API 实测 CLI quickcmd.group/command 创建/删除成功，M2-API-12） |
 | M3-QC-16 | 快速命令栏在窗口缩放/底部面板停靠/锁定时 | 栏位不被遮挡、可折叠；锁定时锁屏覆盖；解锁后仍可用 | 通过（GUI 实测/代码） |
 
 ---
@@ -121,7 +121,7 @@
 | M3-HL-07 | 与终端搜索、ANSI 颜色、CJK 字符、alt screen 共存 | 高亮不阻塞搜索/输入；CJK 对齐正确；alt screen 正确退出恢复 | 通过（代码路径） |
 | M3-HL-08 | 可见区/回滚区最近 2000 行、150ms debounce、清理旧装饰 | 只扫描并绘制 active buffer 最近最多 2000 行；重算前释放旧 markers/decorations，无重复装饰泄漏；无分帧/每帧 16ms 保证 | 通过（代码审查：2000 行/150ms） |
 | M3-HL-09 | 高亮关闭/规则清空/主题切换 | 装饰清除；主题切换后颜色仍按规则/主题正确显示 | 通过（代码） |
-| M3-HL-10 | 权限：Agent/observer 调用高亮操作 | 仅 GUI 配置权限可用，越权拒绝；高亮不影响只读观察者 | 通过（代码/权限矩阵） |
+| M3-HL-10 | 权限：observer / CLI 调用高亮操作 | observer → `PERMISSION_DENIED`；CLI 经 `rshell api highlight.*` 可管理/匹配规则（v1.15 同用户配置）；高亮仍仅显示层，不影响只读观察者/输出流 | 通过（代码/权限矩阵） |
 
 ---
 
@@ -135,7 +135,7 @@
 | M3-TR-04 | actions notify 标题/正文静态、sound 内置铃声 | 桌面通知不包含终端原文；sound 播放；通知事件广播 GUI | 通过（代码/接口） |
 | M3-TR-05 | once_per_session：开启（仅首次触发）、关闭（可多次触发） | 按开关生效；会话结束/重连后计数重置 | 通过（代码） |
 | M3-TR-06 | cooldown_ms 默认 1000、边界 0/600000/非法值；冷却期内重复匹配 | 非法值拒绝；冷却期内不触发/不补发；冷却结束后恢复 | 通过（接口/代码） |
-| M3-TR-07 | 作用域 global/profile、仅用户交互会话挂载 | Profile 独立规则只对该会话；Agent 会话永不触发 send/notify/sound | 通过（代码/权限测试） |
+| M3-TR-07 | 作用域 global/profile、仅用户交互会话挂载；CLI 经 api 可管理规则 | Profile 独立规则只对该会话；Agent 会话永不触发 send/notify/sound；CLI 可增删改规则配置但不能让 Agent 会话执行发送类动作 | 通过（代码/权限测试；v1.15 管理权限同步） |
 | M3-TR-08 | 观察窗口/只读观察者查看 Agent 会话输出 | 不触发、不写终端、不弹通知 | 通过（代码） |
 | M3-TR-09 | 匹配窗口：8KiB 尾/64KiB 窗口、跨 chunk 边界匹配 | 跨块模式不丢失；内存有界 | 通过（代码审查） |
 | M3-TR-10 | 每会话 100 次/分钟安全上限 | 超限停止后续 send/notify，不刷屏不卡死 | 通过（代码） |
@@ -183,7 +183,7 @@
 | M3-LK-11 | 锁定/解锁后终端恢复：用户会话 `session.attach`，观察者重新 `observer.subscribe` 快照续流 | 终端内容/光标/滚动位置恢复，输出不丢 | 通过（代码） |
 | M3-LK-12 | 通知/声音抑制：锁定期间触发 notify/trigger sound | 不弹出/不响，保留未读计数；解锁仅提示“有 N 条通知”不含内容 | 通过（代码） |
 | M3-LK-13 | daemon 重启/无 GUI 时计时与状态 | 锁状态不持久化；无会话时重启后无锁；自动锁定计时按设计 | 通过（接口/代码） |
-| M3-LK-14 | `lock.verify`/`configure`/`status` 权限与参数校验 | CLI/observer 无权调用；非法配置拒绝；`lock.*` 操作表一致 | 通过（接口/权限矩阵） |
+| M3-LK-14 | `lock.verify`/`configure`/`status` 权限与参数校验 | observer 无权调用 → `PERMISSION_DENIED`；CLI 经 `rshell api lock.*` 可调用（同用户权限，v1.15；锁不阻止 Agent/CLI 会话）；非法配置拒绝；`lock.*` 操作表一致 | 通过（接口/权限矩阵；v1.15 隔离 API 实测 `lock.status` 成功） |
 
 ---
 
@@ -203,7 +203,7 @@
 | M3-IM-10 | 损坏/二进制 `.xsh`、语法错误 INI、无权限读取 | 单文件失败 `PARSE_ERROR`，其他继续；汇总报告 failed 原因 | 通过（接口/代码） |
 | M3-IM-11 | 源文件只读：导入前后 SHA-256 与 mtime 不变 | 不改写源文件；只读打开 | 通过（代码/测试） |
 | M3-IM-12 | 导入结果报告字段 imported/imported_with_warnings/skipped/failed/reasons/unmapped_keys | 统计与实际一致；GUI 展示可复制报告 | 通过（接口/代码） |
-| M3-IM-13 | 权限：CLI/observer 调用 import.xshell | 仅 GUI 连接可写；越权 PERMISSION_DENIED | 通过（权限矩阵） |
+| M3-IM-13 | 权限：CLI / observer 调用 import.xshell | observer → `PERMISSION_DENIED`；CLI 经 `rshell api import.xshell` 可调用（同用户写入配置库，v1.15；报告脱敏、不导入密码/密钥口令）；非法/超大文件按校验错误返回 | 通过（权限矩阵；v1.15 权限同步） |
 
 ---
 
@@ -223,7 +223,7 @@
 | M3-LG-10 | mode append 重开追加 / overwrite 会话内首次截断、重开追加 | 文件内容符合追加/截断语义，不误删旧会话日志 | 通过（接口/代码） |
 | M3-LG-11 | `logs.session_toggle` 开关、`logs.session_status` | 仅用户会话可切换；关闭停止写入并 flush；重开继续 | 通过（接口/代码） |
 | M3-LG-12 | 运行中修改设置不热更；停止再开读最新配置 | 当前会话使用启动快照；重新开启读取最新配置 | 通过（接口/代码） |
-| M3-LG-13 | Agent/观察者/本地 Agent 会话 | 永不记录日志；toggle 返回 `LOGGING_NOT_SUPPORTED` | 通过（接口/权限） |
+| M3-LG-13 | Agent/CLI/观察者/本地 Agent 会话 | 永不记录日志；CLI 经 api 对自己的 Agent 会话调用 `logs.session_toggle/status` 返回 `LOGGING_NOT_SUPPORTED`，不能访问 GUI 用户会话日志；observer → `PERMISSION_DENIED` | 通过（接口/权限；v1.15 M2-API-12 实测） |
 | M3-LG-14 | 写失败/磁盘满/目录不可创建/日志溢出 | 发送 log_error/log_warning 通知；不阻塞 PTY/会话；溢出丢弃并有标记；不自动重试 | 通过（接口/代码） |
 | M3-LG-15 | Zmodem 传输期间日志暂停，结束后恢复；关闭会话 flush | 协议字节不入日志；关闭前缓冲刷盘 | 通过（代码） |
 
@@ -233,9 +233,9 @@
 
 | 用例 | 场景 | 预期 | 结果 |
 | --- | --- | --- | --- |
-| M3-SEC-01 | observer 连接调用 GUI 配置/密钥/锁/导入/日志操作 | `PERMISSION_DENIED`；仅允许观察订阅与只读快照 | 通过（权限矩阵） |
+| M3-SEC-01 | observer 连接调用配置/密钥/锁/导入/日志/规则操作 | `PERMISSION_DENIED`；仅允许观察订阅与只读快照 | 通过（权限矩阵） |
 | M3-SEC-02 | Agent/observer 会话触发规则、发送输入、Zmodem、日志写入 | 全部拒绝或引擎不挂载；仅用户交互会话可执行 | 通过（代码/接口） |
-| M3-SEC-03 | CLI 会话调用 GUI-only 操作（config/keys/creds/lock/import/logs 等） | `PERMISSION_DENIED`，CLI 无法改写 GUI 配置/凭据 | 通过（权限矩阵） |
+| M3-SEC-03 | CLI 经 `rshell api` 调用管理操作（config/keys/creds/knownhosts/quickcmd/highlight/trigger/lock/import）与自有 Agent 会话 SFTP/Zmodem；及 CLI 越权边界 | CLI 管理操作同用户允许（响应不含秘密，凭据仅在显式 `creds.*` 管理时入 CredMan）；SFTP/Zmodem 仅 CLI 自有 Agent SSH 会话并按 `sessionId`/`transferId` 校验 owner；CLI 不可访问 GUI 用户会话；`logs.*` Agent 返回 `LOGGING_NOT_SUPPORTED`；`ui.*`/窗口控制 CLI → `PERMISSION_DENIED` | 通过（v1.15 权限矩阵；M2-API-12 与 M4-PKG-36 隔离实测管理操作成功及 logs/SFTP/ui 拒绝） |
 | M3-SEC-04 | 日志/导入/错误信封脱敏 | 不含密码/token/私钥/导入密码；错误无内部栈与敏感路径 | 通过（代码审查+运行检查） |
 | M3-SEC-05 | 凭据与 key 文件 ACL；SQLite 无秘密 | CredMan 绑定，SQLite 仅存 ref；keys 目录仅当前用户 | 通过（M2/M4 检查） |
 
@@ -268,6 +268,7 @@
 
 ## 13. 本次执行记录（摘要）
 
+- 2026-12-27 v1.15 资料同步：需求基线升级至 v1.15（85 条），补充 CLI-15 能力对等与权限边界（CLI 经 `rshell api` 可管理 M3 配置/规则/锁定/导入；SFTP/Zmodem 限自有 Agent SSH 会话并按 `sessionId`/`transferId` 校验 owner；`logs.*` 对 Agent/CLI 返回 `LOGGING_NOT_SUPPORTED`；observer 始终拒绝）；更新 SFTP transfer owner 校验与 M3 用例预期。当前实现与安装版验证见 `docs/tests/M2-test-cases.md`（M2-API-12）与 `M4-test-cases.md`（M4-PKG-36/37）。
 - 2026-12-26：修复触发引擎 UTF-8 裁剪 panic；`cargo test -p rshell-core --lib`（m3 5 项）与真实键盘回归通过，daemon panic 日志为空。\n- 2026-12-26：`cargo test --workspace` 通过；`npm run build --prefix apps/gui` 通过（Vite 1512 modules）；`node scripts/check-traceability.mjs` 通过（78/78 需求/矩阵）。
 - GUI CDP（独立发布版）：默认 PowerShell 自动打开；快速命令栏显示 `TestGroup / EchoOK` 并成功发送 `echo QUICK_OK_1\r`；工具面板仅 SFTP，底栏高度 480 时终端区域与面板滚动正常；SFTP 本地树 `E:\projects\workspace\RShell` 与远端 `/root` 树加载，右键远端文件 `.bash_history` 菜单为 下载/编辑/重命名/修改权限/删除/复制路径，右键 `.ssh` 目录菜单为 打开/新建子目录/重命名/修改权限/删除/刷新/复制路径；选中本地 `Cargo.toml` 上传到 `/root/Cargo.toml` 完成 100%（2.2KB/2.2KB），随后通过 `sftp.delete` 清理；页面无打印/端口转发/最近连接入口。
 - 截图证据：`/tmp/rsh_test1.png`（快速命令栏+SFTP 双树+无遮挡布局）；截图显示底部状态栏与 SFTP 树滚动条正常。
