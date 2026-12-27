@@ -609,14 +609,22 @@ body.tab-dragging, body.tab-dragging * { cursor: default !important; user-select
 .main-context-item.danger { color: #f87171; }
 .main-context-sep { height: 1px; margin: 4px 0; background: #24324a; }
 .main-light .main-context-sep { background: #e2e8f0; }
-.form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
-.form-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 12px; }
+.form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
+.form-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; }
+.form-grid-2 > *, .form-grid-3 > *, .form-grid-4 > * { min-width: 0; }
+.profile-modal .ant-modal-container { display: flex; flex-direction: column; max-height: calc(100vh - 8vh); padding: 14px 20px 12px; }
+.profile-modal .ant-modal-header, .profile-modal .ant-modal-footer { flex-shrink: 0; }
+.profile-modal .ant-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .profile-modal .ant-form-item { margin-bottom: 10px; }
 .profile-modal .ant-form-item-label { padding-bottom: 2px; }
 .profile-modal .ant-form-item-label > label { height: 22px; }
 .profile-modal .ant-divider { margin: 4px 0 10px; }
 .jump-hop-row { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 2px; }
 .jump-hop-row .ant-form-item { margin-bottom: 6px; }
+@media (max-width: 1100px) {
+  .profile-modal .form-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .modal-info-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; flex-wrap: wrap; }
 .key-row { cursor: default; }
 .main-workspace { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }

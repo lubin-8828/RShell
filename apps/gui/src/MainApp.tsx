@@ -4410,8 +4410,8 @@ export default function MainApp() {
         <Modal
           open={profileOpen}
           title={profileEditing?.id ? t("编辑会话配置", "Edit Profile") : t("新建会话配置", "New Profile")}
-          width={960}
-          style={{ top: 24 }}
+          width={Math.round((window.screen.width * 2) / 3)}
+          style={{ top: "4vh" }}
           className="profile-modal"
           onCancel={() => setProfileOpen(false)}
           onOk={() => void submitProfile()}
@@ -4420,7 +4420,7 @@ export default function MainApp() {
           destroyOnHidden
         >
           <Form form={profileForm} layout="vertical">
-            <div className="form-grid-2">
+            <div className="form-grid-3">
               <Form.Item name="name" label={t("名称", "Name")} rules={[{ required: true, message: t("请输入名称", "Name is required") }]}>
                 <Input />
               </Form.Item>
@@ -4433,7 +4433,7 @@ export default function MainApp() {
             </div>
             {profileKind === "local" ? (
               <>
-                <div className="form-grid-2">
+                <div className="form-grid-3">
                   <Form.Item name="localShell" label={t("本地 Shell", "Local shell")}>
                     <Select options={[
                       { value: "powershell", label: "PowerShell / pwsh" },
@@ -4452,7 +4452,7 @@ export default function MainApp() {
             ) : (
               <>
                 <Divider titlePlacement="start" style={{ margin: "4px 0 10px" }}>{t("连接", "Connection")}</Divider>
-                <div className="form-grid-3">
+                <div className="form-grid-4">
                   <Form.Item name="host" label={t("主机", "Host")} rules={[{ required: profileKind !== "local", message: t("请输入主机地址", "Host is required") }]}>
                     <Input />
                   </Form.Item>
@@ -4460,6 +4460,9 @@ export default function MainApp() {
                     <InputNumber min={1} max={65535} style={{ width: "100%" }} />
                   </Form.Item>
                   <Form.Item name="user" label={t("用户名", "User")} rules={[{ required: profileKind !== "local", message: t("请输入用户名", "User is required") }]}>
+                    <Input />
+                  </Form.Item>
+                  <Form.Item name="termType" label={t("终端类型", "TERM")}>
                     <Input />
                   </Form.Item>
                   <Form.Item name="initialCols" label={t("初始列数", "Initial cols")}>
@@ -4474,16 +4477,13 @@ export default function MainApp() {
                   <Form.Item name="serverAliveIntervalSecs" label={t("保活间隔（秒，0 关闭）", "Keepalive (s, 0 off)")}>
                     <InputNumber min={0} max={3600} style={{ width: "100%" }} />
                   </Form.Item>
-                  <Form.Item name="termType" label={t("终端类型", "TERM")}>
-                    <Input />
-                  </Form.Item>
                 </div>
 
                 <Divider titlePlacement="start" style={{ margin: "4px 0 10px" }}>{t("认证", "Authentication")}</Divider>
-                <Form.Item name="methods" label={t("认证方式与顺序", "Methods & order")}>
-                  <Select mode="multiple" options={methodOptions} />
-                </Form.Item>
-                <div className="form-grid-2">
+                <div className="form-grid-4">
+                  <Form.Item name="methods" label={t("认证方式与顺序", "Methods & order")} style={{ gridColumn: "span 2" }}>
+                    <Select mode="multiple" options={methodOptions} />
+                  </Form.Item>
                   <Form.Item name="keyId" label={t("私钥（密钥库）", "Private key")}>
                     <Select allowClear options={keysList.map((k) => ({ value: k.id, label: `${k.name} (${k.algorithm})` }))} />
                   </Form.Item>
@@ -4491,7 +4491,7 @@ export default function MainApp() {
                     <Input />
                   </Form.Item>
                 </div>
-                <div className="form-grid-2">
+                <div className="form-grid-4">
                   <Form.Item name="password" label={t("密码（留空保持不变）", "Password (leave blank to keep)")}>
                     <Input.Password autoComplete="off" />
                   </Form.Item>
@@ -4505,37 +4505,40 @@ export default function MainApp() {
                     <Checkbox />
                   </Form.Item>
                 </div>
-                {String(profileUser || "").trim() !== "root" && (
-                  <div className="form-grid-2">
-                    <Form.Item name="rootSwitchMethod" label={t("切换 root 方式（可选）", "Switch to root (optional)")}>
-                      <Select
-                        allowClear
-                        placeholder={t("不切换", "Do not switch")}
-                        options={[
-                          { value: "su", label: "su" },
-                          { value: "sudo su", label: "sudo su" },
-                        ]}
-                      />
-                    </Form.Item>
-                    <Form.Item name="rootPassword" label={t("root 密码（可选，留空保持不变）", "Root password (optional, leave blank to keep)")}>
-                      <Input.Password
-                        autoComplete="off"
-                        disabled={!profileRootSwitchMethod}
-                        placeholder={profileRootSwitchMethod ? t("留空保持已保存密码", "Leave blank to keep saved password") : t("请先选择切换方式", "Select a method first")}
-                      />
-                    </Form.Item>
-                  </div>
-                )}
-                <Form.Item
-                  name="loginCommands"
-                  label={t("登录后预设命令（可选，每行一条）", "Run commands after login (optional, one per line)")}
-                >
-                  <Input.TextArea
-                    autoSize={{ minRows: 2, maxRows: 4 }}
-                    spellCheck={false}
-                    placeholder={t("空行忽略，例如：\ncd /opt/app\necho ready", "Blank lines ignored, e.g.:\ncd /opt/app\necho ready")}
-                  />
-                </Form.Item>
+                <div className="form-grid-4">
+                  {String(profileUser || "").trim() !== "root" && (
+                    <>
+                      <Form.Item name="rootSwitchMethod" label={t("切换 root 方式（可选）", "Switch to root (optional)")}>
+                        <Select
+                          allowClear
+                          placeholder={t("不切换", "Do not switch")}
+                          options={[
+                            { value: "su", label: "su" },
+                            { value: "sudo su", label: "sudo su" },
+                          ]}
+                        />
+                      </Form.Item>
+                      <Form.Item name="rootPassword" label={t("root 密码（可选，留空保持不变）", "Root password (optional, leave blank to keep)")}>
+                        <Input.Password
+                          autoComplete="off"
+                          disabled={!profileRootSwitchMethod}
+                          placeholder={profileRootSwitchMethod ? t("留空保持已保存密码", "Leave blank to keep saved password") : t("请先选择切换方式", "Select a method first")}
+                        />
+                      </Form.Item>
+                    </>
+                  )}
+                  <Form.Item
+                    name="loginCommands"
+                    label={t("登录后预设命令（可选，每行一条）", "Run commands after login (optional, one per line)")}
+                    style={{ gridColumn: String(profileUser || "").trim() !== "root" ? "span 2" : "span 4" }}
+                  >
+                    <Input.TextArea
+                      autoSize={{ minRows: 2, maxRows: 4 }}
+                      spellCheck={false}
+                      placeholder={t("空行忽略，例如：\ncd /opt/app\necho ready", "Blank lines ignored, e.g.:\ncd /opt/app\necho ready")}
+                    />
+                  </Form.Item>
+                </div>
 
                 <Divider titlePlacement="start" style={{ margin: "4px 0 10px" }}>{t("终端与外观", "Terminal & Appearance")}</Divider>
                 <div className="form-grid-3">
