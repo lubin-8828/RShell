@@ -165,7 +165,7 @@
 - 卸载注册表项：`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\RShell`（DisplayName/Version/Publisher/InstallLocation/DisplayIcon/UninstallString，无管理员权限）。
 - 登录自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入 `RShellDaemon = "$INSTDIR\rshelld.exe"`（默认安装目录下为 `%LOCALAPPDATA%\Programs\RShell\rshelld.exe`）；默认启用，可在 GUI 设置关闭（关闭时删除该值）；卸载必须移除。自启仅启动后台 daemon，不自动打开主窗口；观察窗口仍只在有 Agent 会话且未被抑制时按 06 规则自动弹出。
 - Agent skill 安装位置（安装向导多选，目标均为 `<skills-root>\rshell`）：PI Agent `%USERPROFILE%\.pi\agent\skills\rshell`；Claude Code `%USERPROFILE%\.claude\skills\rshell`；自定义 skills 根目录 `<自定义目录>\rshell`。每个安装目录写入 `.rshell-skill` 标记文件，并把绝对路径记录到 `installed-skills.txt`，卸载时仅删除带标记的已记录目录；不删除用户自行放在目录中的其他 skill。
-- Skill 源维护在仓库 `skills/rshell/SKILL.md`，构建发布时复制到安装包 `resources\skills\rshell\`；任何影响 Agent 用法的改动必须同步更新该文件（`CLAUDE.md` 规则 5）。
+- Skill 源维护在仓库 `skills/rshell/`（`SKILL.md` 与 `references/cli-reference.md` 等），构建发布时递归复制到安装包 `resources\skills\rshell\`；任何影响 Agent 用法的改动必须同步更新该目录（`CLAUDE.md` 规则 5）。
 
 ### 12.5.2 安装流程
 
@@ -270,7 +270,7 @@
 | 认证等待超时 | 120s | 03、05 |
 | `run --timeout` 默认 | 120s | 05 |
 | run 队列长度 | 16（默认不排队，`--queue` 启用） | 05 |
-| 会话 TTL 默认 | 3600s；可全局/单会话覆盖；等待/交互期间暂停规则见 04 | 04、05 |
+| 会话 TTL 默认 | Agent/CLI 600s（全局 `daemon.default_ttl_seconds`/单会话覆盖）；GUI 用户会话默认 0 不限时；等待/交互期间暂停规则见 04 | 04、05 |
 | 自动弹出 GUI 等待/冷却 | 5s 无图形超时 / 60s 冷却 | 06 |
 | 终端回滚默认 | 10000 行；可设 0 | 07 |
 | 快照序列化 | 含屏幕 + 全部回滚行，10k 行目标 < 150ms | 07、12.2 |
@@ -434,7 +434,7 @@
 | `UT-TOOLS` | 单元 | 日志模板/路径越界/编码/轮转辅助、quickcmd/highlight/trigger 校验与限额、Zmodem 帧/CRC/状态机、Xshell INI 映射、lock 哈希参数 | 每次提交 |
 | `UT-SEC` | 单元 | 脱敏、路径穿越、ACL/token、凭据抽象 mock、错误 details 不含秘密 | 每次提交 |
 | `IT-SSH` | 集成 | 真实 OpenSSH 夹具：密码、公钥（各格式）、keyboard-interactive/OTP、证书、ssh-agent（可用时）、代理 fixture、跳板机、主机密钥未知/变化/撤销、banner、keepalive、断线重连；Win32-OpenSSH 或 Linux 容器 sshd | PR/夜间 |
-| `IT-SESSION-CLI` | 集成（黑盒） | `rshell` 二进制：new/run/send/capture/wait/signal/resize/list/status/show/kill、退出码、stdout 纯净/JSON、`--follow`、`--stdin-answers`、TTL、并发/队列、单会话串行、无历史；PowerShell/cmd/bash/zsh/dash 适配 | PR/夜间 |
+| `IT-SESSION-CLI` | 集成（黑盒） | `rshell` 二进制：new/run/send/capture/wait/signal/resize/list/status/show/kill、退出码、stdout 纯净/JSON、`--follow`、`--stdin-answers`、TTL（默认 600/GUI 0/全局覆盖）、并发/队列、单会话串行、无历史；PowerShell/cmd/bash/zsh/dash 适配；`-help`/`help <cmd>`、`rshell api` 管理与 SFTP/权限边界（CLI 自有 Agent vs GUI 会话拒绝、日志拒绝） | PR/夜间 |
 | `IT-OBS` | 集成 | observer.subscribe 快照+续流连续性、只读拒绝全部写操作、关闭/重开、抑制持久化、自动弹窗与冷却、无图形降级、观察页签移除；GUI 侧用 mock/真实 GUI | PR/夜间 |
 | `IT-SFTP` | 集成 | SFTP 树状浏览器懒加载/刷新/路径定位、右键菜单（上传/下载/编辑/重命名/删除/权限/新建目录）、拖拽上传、传输状态区（加高/滚动条/仅进行中与失败/成功自动清除/失败手动清除）、冲突/取消/大文件(>1GB 流式)/编辑器编码/外部修改/重连 | 夜间 |
 | `IT-TOOLS` | 集成 | quickcmd/highlight/trigger/日志（模板/编码/溢出/失败）/Zmodem（Linux 容器 lrzsz）/Xshell 导入（fixtures）/工作区锁定流程 | 夜间/手工 |
@@ -460,17 +460,17 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 npm --prefix apps/gui run build        # tsc --noEmit + vite build；前端无独立 lint/test 脚本
-node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 84 IDs 与 00 矩阵一一对应、文档链接存在
+node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 85 IDs 与 00 矩阵一一对应、文档链接存在
 ```
 
 - CI 平台：Windows runner（`windows-latest`）执行构建、单测、集成、安装包构建与安装/卸载冒烟；Linux 容器仅用于 SSH/SFTP/Zmodem 夹具；`cargo audit` 与前端审计作为定时/发布检查（失败需评估记录，不静默忽略）。
 - 强制门禁：fmt、clippy（无 warning）、类型检查、lint、单测/协议/角色矩阵、核心集成（IT-SSH/IT-SESSION-CLI/IT-OBS 关键用例）、安装包构建成功；Nightly：完整集成、性能、24h 稳定性按周、fuzz。
-- 发布门禁：全部 CI 绿 + 性能基准达标/无未解释劣化 + SEC 清单通过 + 兼容性矩阵 + 手工验收关键场景 + 需求追踪矩阵 84/84 有设计与测试/验收入口 + CHANGELOG 更新。
+- 发布门禁：全部 CI 绿 + 性能基准达标/无未解释劣化 + SEC 清单通过 + 兼容性矩阵 + 手工验收关键场景 + 需求追踪矩阵 85/85 有设计与测试/验收入口 + CHANGELOG 更新。
 - 不滥用 `unsafe`/`unwrap`（NFR-06）：IPC 边界/解析/用户输入路径禁止 `unwrap`/`expect`（除启动期不可恢复且会记录日志的初始化）；`unsafe` 仅限受控 Windows API 封装并经安全注释与审查。
 
 ### 12.9.3 验收矩阵与里程碑
 
-- 需求级映射见 [`00-requirements-traceability.md`](./00-requirements-traceability.md)：84/84 每条需求列出设计章节与对应测试套件/验收方式；没有测试或验收入口的需求不得标为完成。
+- 需求级映射见 [`00-requirements-traceability.md`](./00-requirements-traceability.md)：85/85 每条需求列出设计章节与对应测试套件/验收方式；没有测试或验收入口的需求不得标为完成。
 - 里程碑验收按 `REQUIREMENTS.md` 的 M0–M4 推进；M4 必须完成全部需求回归与 `GEN-03` 全量覆盖确认（允许分期实现，但任何需求不得永久标为不支持）。
 - 关键验收场景（与 REQUIREMENTS §4 一致，M4 必须逐项有自动化或手工证据）：
   1. **Agent 无头主链路**：`rshell new` 自动拉起 daemon 并登录（不弹窗/静默）→ `run` 返回正确退出码与输出 → 复用同一会话不再登录 → `send/capture/wait` 驱动 vim/sudo/top/REPL → `kill`/TTL 后资源释放且无历史、daemon 内存无会话残留。
@@ -489,7 +489,7 @@ node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 84 IDs 与 00 矩阵
 - **发布检查清单**：
   1. 版本号/CHANGELOG/依赖锁定更新；`cargo audit`、前端审计记录。
   2. CI 全绿、性能基准通过并归档、SEC 清单通过、SOAK 连续 2 次通过、兼容性矩阵通过。
-  3. 追踪矩阵校验 84/84；Requirement → 设计 → 测试链接可追溯；无过期/旧操作名/坏链接。
+  3. 追踪矩阵校验 85/85；Requirement → 设计 → 测试链接可追溯；无过期/旧操作名/坏链接。
   4. 干净虚拟机安装→使用→升级→卸载全流程；WebView2 缺失场景；保留/删除数据卸载两条路径均验证。
   5. 归档安装包哈希、测试/基准报告、验收签字。
 - **不支持的变更**：不删除或静默改变已发布错误码语义；不默认降级安全策略（主机密钥严格、观察者只读、凭据不落明文）；不引入管理员权限要求或远程内容加载（除非修订需求与安全评审）。

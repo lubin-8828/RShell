@@ -421,7 +421,7 @@ export function SftpPanel({
       if (!clearingRef.current && items.some((x) => ["completed", "cancelled"].includes(String(x.state)))) {
         clearingRef.current = true;
         try {
-          await ipcRequest("sftp.transfer.clear_finished", { keepFailed: true });
+          await ipcRequest("sftp.transfer.clear_finished", { sessionId, keepFailed: true });
           r = await ipcRequest("sftp.transfer.list", { sessionId });
           items = Array.isArray(r.items) ? r.items : [];
         } finally {
@@ -1012,7 +1012,7 @@ export function SftpPanel({
               );
             })}
             {failedTransfers.length > 0 && (
-              <Button size="small" type="link" onClick={() => void ipcRequest("sftp.transfer.clear_finished", { keepFailed: false }).then(refreshTransfers).catch((e) => msg.error(errText(e)))}>
+              <Button size="small" type="link" onClick={() => void ipcRequest("sftp.transfer.clear_finished", { sessionId, keepFailed: false }).then(refreshTransfers).catch((e) => msg.error(errText(e)))}>
                 {t("清除失败记录", "Clear failed")}
               </Button>
             )}

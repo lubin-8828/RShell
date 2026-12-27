@@ -1,19 +1,20 @@
 # 05 Agent CLI 与命令契约
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：CLI-01、CLI-02、CLI-03、CLI-04、CLI-05、CLI-06、CLI-07、CLI-08、CLI-09、CLI-10、CLI-11、CLI-12、CLI-13、CLI-14；支撑 AUTH-02/06/07/08、OBS-06、SRV-05。
+> 覆盖需求：CLI-01、CLI-02、CLI-03、CLI-04、CLI-05、CLI-06、CLI-07、CLI-08、CLI-09、CLI-10、CLI-11、CLI-12、CLI-13、CLI-14、CLI-15；支撑 AUTH-02/06/07/08、OBS-06、SRV-05。
 > 相关文档：[02 IPC 协议](./02-ipc-protocol-and-security.md)、[03 SSH 传输与认证](./03-ssh-transport-auth-hostkeys.md)、[04 会话引擎](./04-session-engine.md)、[06 观察窗口](./06-agent-observer-window.md)、[07 终端与渲染](./07-terminal-and-rendering.md)
 
 ---
 
 ## 5.1 职责与边界
 
-`rshell.exe` 是 Agent/自动化使用的命令行客户端，只做四件事：
+`rshell.exe` 是 Agent/自动化使用的命令行客户端，只做五件事：
 
 1. **按需确保 daemon 运行**（CLI-01）并建立带 token 的 Named Pipe 连接；
 2. **解析参数与密钥/密码来源**，把连接参数组装成 `session.create` 请求（CLI-02）；
 3. **发送控制/交互 op**，把 daemon 的结构化结果渲染为人类文本、单次 JSON 或 NDJSON 流（CLI-09）；
-4. **处理认证交互事件**（keyboard-interactive / 主机密钥）与 `ui.*` 协调（CLI-10/11）。
+4. **处理认证交互事件**（keyboard-interactive / 主机密钥）与 `ui.*` 协调（CLI-10/11）；
+5. **提供自描述帮助与通用 `api` 入口**（CLI-15）：`rshell -help`/`help [command]`/子命令帮助，以及 `rshell api <op>` 调用 daemon 的管理/工具/SFTP 等 JSON-RPC 操作（能力对等与权限矩阵见 02/05.6.9）。
 
 **不在 CLI 进程内做任何 SSH、PTY、终端解析或会话状态管理**：全部由 daemon 持有（SRV-02）。CLI 进程可以随时退出/崩溃，Agent 会话继续存在直到 TTL/被 kill（SRV-05、CLI-13）。
 
@@ -36,12 +37,15 @@ rshell status   查看单个 Agent 会话详情                      CLI-04
 rshell show     强制打开观察窗口并聚焦到指定会话              CLI-11
 rshell kill     立即销毁 Agent 会话（别名 close）             CLI-12
 rshell close    kill 的别名
+rshell api      调用任意 daemon JSON-RPC 操作（参数 JSON；管理/工具/规则/SFTP 等） CLI-15
 rshell daemon   管理 daemon：start | stop | status（辅助命令，SRV-01）
+rshell help     显示总帮助或 `<command>` 帮助（等价 `--help`；亦支持 `-help`） CLI-15
 ```
 
 全局约定：
 
 - 所有面向会话的命令用 `-s/--session <id|name>` 指定目标；未提供时回退环境变量 `RSHELL_SESSION`；仍无则 `INVALID_ARGUMENT`。
+- 帮助：`rshell -help`、`rshell -h`、`rshell --help`、`rshell help [command]`、`rshell <command> --help`、`rshell <command> -help` 均输出帮助并以 0 退出（`-help` 作为独立参数在解析前归一为 `--help`，`--` 之后不处理）；帮助文本列出全部命令、通用 `api` 入口与示例。
 - `--json`：stdout 仅输出**一个**完整 JSON 文档（成功结果或错误对象）；诊断/警告/日志一律写 stderr（CLI-09）。
 - `--follow`（`run` 支持）：stdout 输出 NDJSON 流（见 5.7），日志写 stderr。
 - `--ansi`（`capture`）：保留 ANSI SGR；默认返回去 ANSI 纯文本（CLI-09）。
@@ -90,7 +94,7 @@ rshell new --local [--shell auto|powershell|cmd|wsl[:distro]] [--cwd <dir>] [opt
 | `--shell <auto\|bash\|zsh\|sh\|ksh\|powershell\|cmd>` | SSH 会话 shell 适配器；`auto` 默认（04 第 4.4.1 节探测） | CLI-08 |
 | `--local`、`--cwd <dir>`、`--shell auto\|powershell\|cmd\|wsl[:distro]` | 本地会话（04 第 4.9 节） | CLI-08 |
 | `--cols <1..1000>`、`--rows <1..1000>` | 初始 PTY 尺寸，默认 120×30 | CLI-03/06 |
-| `--ttl <dur>` | 空闲 TTL（60s–7d），默认取 daemon 全局配置（3600s）；传 0 报错 | CLI-13 |
+| `--ttl <dur>` | 空闲 TTL（60s–7d，显式值覆盖）；不传时 Agent/CLI 默认取 daemon 全局配置 `daemon.default_ttl_seconds`（默认 600s/10 分钟）；传 0 报错（CLI 不可禁用；API `session.create` 的 `ttl_seconds:0` 表示不限时，GUI 默认 0） | CLI-13 |
 | `--accept-new` | 未知主机密钥自动接受并写入 known_hosts；**主机密钥变化仍拒绝** | CLI-02、AUTH-08 |
 | `--stdin-answers` | 从 stdin 逐行读取 keyboard-interactive 应答（见 5.5） | AUTH-02 |
 | `--show` / `--no-show` | 显式强制弹出观察窗口 / 强制本次不弹（默认遵循 daemon 的自动弹出与抑制规则，文档 06） | CLI-10/11 |
@@ -132,7 +136,7 @@ rshell new --local [--shell auto|powershell|cmd|wsl[:distro]] [--cwd <dir>] [opt
   "status": "active", "local": false,
   "host": "10.0.0.5", "port": 22, "user": "deploy",
   "shell": "bash", "cols": 120, "rows": 30,
-  "ttl_seconds": 3600, "created_at": "2026-12-26T01:30:00Z"
+  "ttl_seconds": 600, "created_at": "2026-12-26T01:30:00Z"
 }
 ```
 
@@ -251,6 +255,18 @@ rshell kill -s <id|name> [--json]
 - **幂等**：目标不存在（已销毁/从未存在/已过期）时返回成功语义：`--json` → `{"killed":false,"reason":"not_found"}`，退出码 0；目标存在并成功销毁 → `{"killed":true,"session_id":"…"}`（若按名称命中则附 `name`），退出码 0。权限/daemon 通信失败仍退出 255。
 - 重复调用同一 id 返回 `killed:false`（可识别状态：`reason:"not_found"`）；之后 `run/send/...` 复用返回 `SESSION_NOT_FOUND`（错误，退出 255）。
 
+### 5.6.9 `rshell api`（通用 JSON-RPC 入口，CLI-15）
+
+```
+rshell api <op> [--params <json>] [--params-file <path>] [--params-stdin] [--json]
+```
+
+- 用途：CLI 原生命令未单独包装、但 GUI 可用的非界面管理/工具能力，通过通用入口调用 daemon 既有 op，保证 CLI 能力 ≥ GUI。参数三选一（互斥）且必须是 JSON **对象**：`--params <json>` 内联、`--params-file <path>` 读取 UTF-8 文件、`--params-stdin` 读取 stdin 全部内容；都不传时使用 `{}`。非法 JSON/非对象在连接 daemon 前报 `INVALID_ARGUMENT`。
+- 调用流程：`ensure_daemon`（含自动拉起与 `hello`）→ 以非交互模式 `request_with_interaction` 发送唯一一次 RPC；不触发 `--show`/观察窗口；不自动订阅事件。stdout **始终输出一个完整 JSON 结果文档**（成功或错误 JSON，等价 `--json` 语义；便于 Agent 解析）；错误时 stderr 亦打印一行 `error[CODE]: message`；退出码遵循 5.8（失败 255）。
+- 认证交互：`api` 不提供 `--stdin-answers`；若操作触发 `auth.prompt`/`hostkey.confirm`，TTY 场景按 5.5 交互提示，非 TTY 返回 `AUTH_INTERACTIVE_REQUIRED`（含 `details`）。创建需认证的 SSH 会话优先用 `rshell new` 或订阅观察窗口的交互；敏感参数（密码、口令、私钥口令）不要放在 `--params` 命令行，使用 `--params-file`/`--params-stdin` 并在用后清理。
+- 可调用范围（daemon 强制校验，详见 02 §2.4.4/§2.6）：`config.*`、`creds.*`、`knownhosts.*`、`local.shells`、`keys.*`、`quickcmd.*`、`highlight.*`、`trigger.*`、`lock.*`、`import.xshell`（同用户配置/管理操作）；`sftp.*` 仅允许 CLI 对自己拥有的 Agent SSH 会话操作（`sftp.transfer.list/cancel/cancel_all/clear_finished` 必须带 `sessionId` 并通过 owner 校验）；`zmodem.accept/cancel` 限 CLI 自有 Agent SSH 会话；`logs.*` 对 CLI 会话会返回 `LOGGING_NOT_SUPPORTED`（Agent 永不写日志，SRV-04），且 CLI 不可访问 GUI 用户会话日志；`session.list/status/input/send/signal/resize/set_ttl/set_encoding/clear_scrollback/capture/subscribe/run.*/wait.*/kill/close` 仍仅操作 CLI 自有 Agent 会话；`ui.*`/observer/window 控制与 GUI 用户会话 `session.attach` 仍拒绝 CLI。
+- 操作目录、参数键名、权限边界与示例见项目 skill `skills/rshell/references/cli-reference.md` 及 `rshell api --help`；常用示例：`rshell api config.tree.get`、`rshell api config.settings.set --params-file settings.json`、`rshell api creds.list --params "{\"refs\":[\"profile/<id>/password\"]}"`、`rshell api keys.list`、`rshell api sftp.open --params "{\"sessionId\":\"<cli-session-id>\"}"`。
+
 ---
 
 ## 5.7 输出格式与流式约定（CLI-09）
@@ -262,6 +278,7 @@ rshell kill -s <id|name> [--json]
 | `--json` 失败 | 唯一错误 JSON 对象：`{"error":{"code":"…","message":"…","details":{…}}}` | 一行人类可读错误（不含秘密） | 255 / 124（超时） |
 | 默认人类模式失败 | `run` timeout 时仍将已捕获的 `output` 输出到 stdout；其余失败无 stdout | 错误描述与 `error.code` | 同上 |
 | `run --follow` | NDJSON：若干 `{"event":"output","data":"…"}`，最后 `{"event":"result",...}` 或 `{"event":"error","error":{...}}`；即使没有 `--json` 也是 NDJSON；无其他杂音 | 日志/警告/摘要 | 结果码 |
+| `api` 成功 | 单个完整 JSON 结果对象（无论是否给 `--json`）；无其他杂音 | 仅 `--verbose` 诊断；警告走 stderr | 0 |
 
 - **stdout 纯净性**：`--json`/`--follow` 下任何日志、警告、进度、GUI 提示均禁止写 stdout；eprintln 统一经 `stderr_log` 模块。启动 daemon 的子进程输出重定向到 daemon 日志或 nul，不继承 CLI stdout。
 - **broken pipe**：向 stdout 写失败（如 `| head`）时 CLI 安静退出 0，停止读取，不 panic、不打印堆栈；`--verbose` 记录诊断。stdin 读取中断按取消处理。
@@ -296,7 +313,7 @@ rshell kill -s <id|name> [--json]
 
 ### 5.9.2 TTL 与 CLI 操作（与 04 第 4.7 节一致）
 
-- 定义 `idle = now - last_activity`，默认 TTL=3600s；每次会话交互类 CLI 操作（`run` 开始/结束、`send`、`signal`、`resize`、`capture`，以及等待型 `run`/`wait` 在等待期间）刷新/保持活动；**正在等待的 `run`/`wait` 期间 TTL 不前进**（CLI-13）。
+- 定义 `idle = now - last_activity`，Agent/CLI 默认 TTL=600s（`daemon.default_ttl_seconds` 可配置，合法 60–604800s，非法回退 600s；`--ttl` 显式覆盖）；GUI 创建的用户会话默认 TTL=0（不限时）；每次会话交互类 CLI 操作（`run` 开始/结束、`send`、`signal`、`resize`、`capture`，以及等待型 `run`/`wait` 在等待期间）刷新/保持活动；**正在等待的 `run`/`wait` 期间 TTL 不前进**（CLI-13）。
 - `list`、`status`、`show`、观察窗口打开/查看/滚动/复制、订阅快照不刷新活动、不暂停 TTL（OBS-05、CLI-13）；执行中的命令（ShellTracker `Running`）同样不因无输出被 TTL 误杀（04 第 4.7 节）。
 - TTL 到期的销毁流程、历史丢弃与观察页签关闭见 04 第 4.7 节与 06 文档；`new --ttl` 与全局配置实现 CLI-13 的“可全局配置及按会话覆盖”；运行中调整由 daemon op `session.set_ttl` 提供，CLI 不暴露独立子命令，`rshell status` 只读显示 TTL 与到期时间。
 
@@ -320,18 +337,20 @@ rshell kill -s <id|name> [--json]
 | CLI-12 | 5.6.8 kill/close 幂等、5.8 退出码、04 第 4.8 节 |
 | CLI-13 | 5.9.2 TTL 与等待/观看语义、5.4 --ttl、04 第 4.7 节 |
 | CLI-14 | 5.6.1 --queue、5.9.1 并发串行化与 run 期间其他操作、04 第 4.5 节 |
+| CLI-15 | 5.2 命令总览（api/help）、5.6.9 `rshell api`、5.1 职责、5.7 输出、02 §2.4.4/§2.6 权限矩阵、10/11 操作清单、`skills/rshell/SKILL.md` 与 `references/cli-reference.md` |
 | AUTH-02/06/07/08 | 5.4.1 认证/跳板/代理/--accept-new、5.5 交互流程 |
 | OBS-06 | 5.4.3/5.6.7/5.7 与 06 文档配合（自动弹出失败静默、--show 强制） |
 | SRV-05 | 5.3 连接生命周期、5.6.8 kill、5.9 TTL；CLI 退出不结束会话 |
 
 ## 5.11 测试要点
 
-- **单元**：参数解析与互斥校验、密码来源优先级、stdin 行流与 `--password-stdin`+`--stdin-answers` 组合、密钥/口令来源错误、错误 JSON 与人类 stderr 格式、退出码映射、JSON 序列化字段完整性、`--follow` NDJSON 行格式。
+- **单元**：参数解析与互斥校验、`-help` 归一化与 help 子命令/子命令帮助、`api` 参数来源（内联/文件/stdin 互斥、非 JSON 对象拒绝）、密码来源优先级、stdin 行流与 `--password-stdin`+`--stdin-answers` 组合、密钥/口令来源错误、错误 JSON 与人类 stderr 格式、退出码映射、JSON 序列化字段完整性、`--follow` NDJSON 行格式。
 - **集成**（真实 `rshell.exe` + 测试 daemon/SSH 夹具）：
   - 干净环境首次 `rshell new`/`run` 自动拉起 daemon；10 个 CLI 并发启动只产生一个 daemon；daemon stop 后自动重启；token 过期/缺失重试。
   - 认证矩阵：密码（stdin/env/file/--password 告警）、keyboard-interactive 无应答结构化错误→带 `--stdin-answers` 重试成功、未知主机 strict 错误→`--accept-new` 重试成功、密钥变化阻止；跳板/代理参数到 daemon 映射正确。
   - 会话矩阵：new→list/status→run 连续复用（SSH 登录计数为 1）→send/capture/wait/signal/resize 操作各交互场景→kill 幂等→复用 `SESSION_NOT_FOUND`。
   - `run --json` stdout 为单 JSON 且不含日志；`--follow` 输出有效 NDJSON 且末行 result；timeout 返回 124 且远端命令仍在运行（随后 signal 结束）；输出截断 `truncated=true`；`--queue` FIFO 与排队取消。
-  - TTL 缩短配置下：等待中的 `wait`/`run` 不超时销毁、观察轮询（列表/状态/show）不续命、到期后 `status` 返回不存在。
+  - TTL：不传 `--ttl` 的 Agent/CLI 会话默认 600s（`daemon.default_ttl_seconds` 配置值生效，非法值回退 600s）；GUI 创建用户会话默认 0 不限时；缩短 TTL 配置下等待中的 `wait`/`run` 不超时销毁、观察轮询（列表/状态/show）不续命、到期后 `status` 返回不存在。
+  - 通用 API 与权限：`rshell api config.tree.get`/`keys.list`/`quickcmd.list`/`lock.status`/`import.xshell` 等 CLI 调用成功；observer 拒绝；CLI 访问 GUI 用户会话返回 `SESSION_NOT_FOUND`；CLI 对自有 Agent SSH 会话 SFTP 成功、对非自有/GUI 会话拒绝、transfer 列表/取消需 sessionId；对 Agent 会话 `logs.*` 返回 `LOGGING_NOT_SUPPORTED`；`rshell -help`/`help api`/`api -help` 可用且帮助列出全部命令与 API 入口。
   - `--show`/`rshell show` 强制清抑制并自行拉起独立观察窗口进程（即使主窗口已运行/隐藏到托盘，有 GUI 环境），无 GUI 时 `GUI_UNAVAILABLE`；`--no-show` 不创建或显示窗口。
   - broken pipe（`rshell capture | head -c 10`）不 panic、stdout 纯净。

@@ -1,7 +1,7 @@
 # 10 密钥管理、凭据存储、known_hosts 管理与工作区锁定
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：KEY-01、KEY-02、KEY-03、TOOL-06；支撑 AUTH-03（密钥导入/口令）、AUTH-08（主机密钥管理）、AUTH-09（凭据与安全）、AUTH-10（root 密码凭据绑定/清理）、SRV-05、NFR-03。
+> 覆盖需求：KEY-01、KEY-02、KEY-03、TOOL-06；支撑 AUTH-03（密钥导入/口令）、AUTH-08（主机密钥管理）、AUTH-09（凭据与安全）、AUTH-10（root 密码凭据绑定/清理）、SRV-05、NFR-03、CLI-15（密钥/凭据/known_hosts 管理能力对等）。
 > 相关文档：[02 IPC 协议与安全](./02-ipc-protocol-and-security.md)、[03 SSH 传输与认证](./03-ssh-transport-auth-hostkeys.md)、[08 GUI 主窗口](./08-gui-shell-and-profiles.md)、[12 非功能/打包/测试](./12-packaging-nfr-testing.md)
 
 ---
@@ -99,7 +99,7 @@ CREATE TABLE ssh_keys (
   - root 切换：仅 SSH 且用户名非 `root` 时显示“切换 root 方式”（可选 `su`/`sudo su`，可清空）与“root 密码”输入框（可选，留空保持；仅在选择切换方式时可填）。输入 root 密码时先写 `creds.set { ref: "profile/<id>/root-password", secret }` 再将 `auth.rootPasswordCredentialRef` 写回 profile；输入框只写不读，不显示已存密文。清空切换方式或将用户名改为 root 时，profile 不再引用该凭据，`config.profile.update` 通过旧/新引用差集清理对应 CredMan 条目；删除 profile 时清理全部 `profile/<id>/` 凭据；复制 profile 不复制 root 密码引用。
 - 认证时解析：若 profile 绑定 ref → daemon 从 `CredStore.get(ref)` 取秘密；若返回 `None`（凭据被删除/被系统清理）→ 不静默失败：GUI 连接流程发 `auth.prompt`（kind 密码/口令）让用户输入并提示“已保存的凭据不存在，请重新输入”（`details.credential_missing: true`）；用户可选择重新保存（写回同一 ref）或仅本次使用。root 密码引用在建立连接解析 profile 时读取；若未配置或凭据缺失则解析为 `None`，会话进入 root 切换等待后由用户在终端手动输入，不阻断连接。CLI 会话使用命令行密码来源（05 文档），CLI 创建的临时/Agent 会话（`kind: "agent"`）**永不写入** Credential Manager，即使会话配置来自模板/复用 profile 也不保存新凭据（CLI 无凭据持久化要求；仅读取 profile 已绑定的 ref 可用于连接，但不新增/修改）。
 - 快速连接（GUI 未保存会话）：输入密码默认不保存；勾选“保存密码”需先保存为会话配置（提示保存为会话），否则只用于本次连接；不创建孤立凭据条目。
-- 凭据操作（GUI 连接；目标 profile/rule 须存在且由本 GUI 拥有/可管理；CLI 拒绝 `PERMISSION_DENIED`）：
+- 凭据操作（GUI 主窗口与 CLI 均可经自身角色调用；目标 profile/rule 须存在；CLI 经 `rshell api` 显式调用 `creds.*`，同用户权限，CLI 临时/Agent 会话仍不自动写凭据库；响应脱敏、secret 不入日志）：
 
 | op | 请求 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -155,7 +155,7 @@ CREATE INDEX idx_known_hosts_host_key ON known_hosts(host_key);
 
 ## 10.5 工具操作清单（knownhosts.* / keys.* / creds.* / lock.*）
 
-> 所有操作仅 GUI 连接可调用（CLI 连接 → `PERMISSION_DENIED`，除非标注）；请求处理器对敏感参数 `#[redact]`；响应不含秘密；`knownhosts.*` 在 03 文档 3.3.3 明确引用本节。
+> `knownhosts.*` / `keys.*` / `creds.*` / `lock.*` 均可由 GUI 主窗口与 CLI（经 `rshell api`）调用（同用户授权；观察者连接仍拒绝）；请求处理器对敏感参数 `#[redact]`；响应不含秘密；`knownhosts.*` 在 03 文档 3.3.3 明确引用本节。CLI 临时/Agent 会话不自动持久化凭据，但可通过显式 `creds.set/delete` 管理凭据库。
 
 | op | 请求参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -183,7 +183,7 @@ CREATE INDEX idx_known_hosts_host_key ON known_hosts(host_key);
 | `lock.configure` | `{ auto_lock_minutes }` | `{ auto_lock_minutes }` | 0=关闭，范围 0..=1440；可要求已设置主密码才能 >0（无主密码自动锁定无效，返回校验错误） |
 
 - 事件：`lock.state { locked, has_master_password, auto_lock_minutes }` 广播给所有已连接 GUI（含观察窗口）；GUI 收到 `locked: true` 时立即覆盖不透明锁屏；`false` 时关闭锁屏恢复界面。CLI 连接忽略/不发送锁事件；锁不阻止 CLI 操作（10.6.4）。
-- 权限：`creds.set/delete` 的 ref 必须指向已存在 profile 或 rule；`lock.*` 仅 GUI；`lock.verify` 由 daemon 校验而不是前端缓存哈希；`lock.reset` 允许未认证调用（设计使然，见 10.6.5 安全声明）。
+- 权限：`creds.set/delete` 的 ref 必须指向已存在 profile 或 rule；GUI 主窗口与 CLI 均可调用 `keys.*`/`knownhosts.*`/`creds.*`/`lock.*`（观察者连接拒绝；CLI 不可访问 GUI 用户会话；`lock.*` 返回状态不阻止 CLI/Agent 会话）；`lock.verify` 由 daemon 校验而不是前端缓存哈希；`lock.reset` 允许未认证调用（设计使然，见 10.6.5 安全声明）。
 
 ---
 

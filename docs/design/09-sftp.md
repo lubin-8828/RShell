@@ -33,7 +33,7 @@
 | 本地文件 | 上传、复制路径 | 上传到远端当前目录（`sftp.transfer.start` upload）；复制本地路径到剪贴板 |
 | 本地目录 | 打开、刷新、复制路径 | 打开展开并切换当前本地目录；刷新重载；复制本地路径 |
 
-- **传输状态区**：面板底部固定高度（默认约 160px，可容纳多行并始终可滚动，带垂直滚动条）显示当前 `queued/running` 传输与 `failed` 记录；`completed`/`cancelled` 成功后自动从列表清除（前端轮询发现已完成后调用 `sftp.transfer.clear_finished {keepFailed:true}`），失败记录保留并展示错误原因，可点击“清除失败记录”调用 `sftp.transfer.clear_finished {keepFailed:false}` 手动清除；空状态显示“暂无传输任务”。
+- **传输状态区**：面板底部固定高度（默认约 160px，可容纳多行并始终可滚动，带垂直滚动条）显示当前 `queued/running` 传输与 `failed` 记录；`completed`/`cancelled` 成功后自动从列表清除（前端轮询发现已完成后调用 `sftp.transfer.clear_finished {sessionId, keepFailed:true}`），失败记录保留并展示错误原因，可点击“清除失败记录”调用 `sftp.transfer.clear_finished {sessionId, keepFailed:false}` 手动清除；空状态显示“暂无传输任务”。
 - 右键菜单操作完成后同步刷新受影响节点与传输队列；失败通过 AntD message 展示 `CODE: message`，后续操作可继续；删除/重命名/权限/新建目录有确认或输入校验。
 - 选中节点在树内保持高亮；切换会话或重连后清空旧选中与展开缓存。
 
@@ -74,9 +74,11 @@
 | `sftp.delete` | `{session_id, path}` | `{ok:true}` |
 | `sftp.chmod` | `{session_id, path, mode}` | `{ok:true}` |
 | `sftp.transfer.start` | `{session_id, direction, localPath, remotePath, conflict}` | `{transfer_id, state}` |
-| `sftp.transfer.list` | `{session_id}` | `{items:[...]}` |
-| `sftp.transfer.cancel` / `cancel_all` / `resolve_conflict` | 对应任务/会话 | `{ok:true}` 或任务状态 |
-| `sftp.transfer.clear_finished` | `{keepFailed?: boolean}`（默认 `true`：清除 completed/cancelled，保留 failed；`false` 同时清除失败记录） | `{ok:true}` |
+| `sftp.transfer.list` | `{sessionId}`（所有连接必填并校验 owner） | `{items:[...]}`（仅该会话传输） |
+| `sftp.transfer.cancel` | `{sessionId, transferId}`（`transferId` 必须属于该 sessionId） | `{ok:true}` |
+| `sftp.transfer.cancel_all` | `{sessionId}` | `{ok:true}`（仅取消该会话传输） |
+| `sftp.transfer.resolve_conflict` | `{sessionId}`（占位兼容） | `{ok:true}` |
+| `sftp.transfer.clear_finished` | `{sessionId, keepFailed?: boolean}`（默认 `true`：清除该会话 completed/cancelled，保留 failed；`false` 同时清除失败记录） | `{ok:true}` |
 | `sftp.file.read` | `{session_id, path}` | `{path, content, encoding, newline, mtime, size}` |
 | `sftp.file.save` | `{session_id, path, content, encoding, newline, expectedMtime, expectedSize}` | `{mtime, size}` |
 

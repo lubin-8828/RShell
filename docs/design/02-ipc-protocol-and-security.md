@@ -1,7 +1,7 @@
 # 02 IPC 协议、角色与安全
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：SRV-02、SRV-03、NFR-03（本地 IPC 安全与权限部分），以及 OBS-02/03/07、CLI-09、CLI-14 的协议支撑。
+> 覆盖需求：SRV-02、SRV-03、NFR-03（本地 IPC 安全与权限部分），以及 OBS-02/03/07、CLI-09、CLI-14、CLI-15 的协议支撑。
 > 相关文档：[01 架构总览](./01-architecture-and-daemon.md)、[04 会话引擎](./04-session-engine.md)、[05 Agent CLI](./05-agent-cli.md)、[06 观察窗口](./06-agent-observer-window.md)、[10 凭据与安全](./10-profiles-keys-credentials-lock.md)、[12 非功能与错误码](./12-packaging-nfr-testing.md)
 
 ---
@@ -125,18 +125,18 @@
 
 | op 族 / 事件 | 说明 | 允许连接 |
 | --- | --- | --- |
-| `config.*` | 配置库统一入口（文档 08）：`config.tree.get`、`config.folder.create/update/delete/move`、`config.profile.create/update/delete/duplicate/move`、`config.settings.get/set`、`config.themes.list/save/delete`、`config.keymap.get/set`、`config.window_states.get/set`；事件 `config.changed` | GUI；CLI 不开放配置写 |
-| `local.shells` | 枚举本机可用 PowerShell/cmd/WSL 发行版 | GUI |
-| `sftp.*` | `sftp.open/close/list_local/list_remote/mkdir/rename/delete/chmod/transfer.start/transfer.list/transfer.cancel/transfer.cancel_all/transfer.resolve_conflict/transfer.clear_finished/file.read/file.save`；事件 `sftp.transfer.progress`、`sftp.transfer.state`、`sftp.closed` | GUI（目标须为当前连接拥有的用户 SSH 会话；Agent/本地/CLI 拒绝） |
-| `keys.*` | 密钥生成/导入/导出公钥/改口令/删除/列表（永不经 IPC 返回私钥） | GUI |
-| `knownhosts.*` | 列表/删除/导入/导出 | GUI |
-| `creds.*` | Credential Manager 凭据元数据/设置/清除（设置时传入明文一次，列表只返回 ref 与用户名） | GUI（CLI 不持久化凭据） |
-| `quickcmd.*` / `highlight.*` / `trigger.*` | 快速命令、高亮规则、触发规则 CRUD/排序（文档 11） | GUI |
-| `zmodem.accept` / `zmodem.cancel` | 接受/取消待处理的 Zmodem 传输；事件 `zmodem.prompt/progress/finished` | GUI（用户 SSH 会话） |
-| `logs.session_toggle` / `logs.session_status` | 会话日志开关/状态；事件 `log.status` | GUI（仅 owner=gui 用户会话，含本地；Agent 会话拒绝） |
-| `import.xshell` | 批量导入 Xshell 会话文件 | GUI |
-| `lock.*` | `lock.status/lock/verify/set_password/remove_password/reset/activity/configure`；事件 `lock.state { locked, has_master_password, auto_lock_minutes }` | GUI（校验在 daemon 完成，返回布尔） |
-| `auth.answer` / `auth.cancel` / `hostkey.reply` | 应答/取消进行中的认证提示；确认未知主机密钥（`hostkey.reply { request_id, accept }`） | GUI（发起对应 `session.create` 的连接） |
+| `config.*` | 配置库统一入口（文档 08）：`config.tree.get`、`config.folder.create/update/delete/move`、`config.profile.create/update/delete/duplicate/move`、`config.settings.get/set`、`config.themes.list/save/delete`、`config.keymap.get/set`、`config.window_states.get/set`；事件 `config.changed` | GUI 主窗口与 CLI 均可（CLI 经 `rshell api` 同用户调用；响应不含秘密） |
+| `local.shells` | 枚举本机可用 PowerShell/cmd/WSL 发行版 | GUI 主窗口与 CLI |
+| `sftp.*` | `sftp.open/close/list_local/list_remote/mkdir/rename/delete/chmod/transfer.start/transfer.list/transfer.cancel/transfer.cancel_all/transfer.resolve_conflict/transfer.clear_finished/file.read/file.save`；事件 `sftp.transfer.progress`、`sftp.transfer.state`、`sftp.closed` | GUI：目标须为当前连接拥有的用户 SSH 会话；CLI：目标须为 CLI 自己拥有的 Agent SSH 会话（除 `sftp.list_local` 外均必须传 `sessionId` 并校验 owner；`transfer.cancel` 的 `transferId` 必须属于该 `sessionId`；本地/非 SSH/其他连接拒绝） |
+| `keys.*` | 密钥生成/导入/导出公钥/改口令/删除/列表（永不经 IPC 返回私钥） | GUI 主窗口与 CLI（CLI 经 `rshell api`；生成/导入/改口令等阻塞操作同 daemon 校验） |
+| `knownhosts.*` | 列表/删除/导入/导出 | GUI 主窗口与 CLI（CLI 经 `rshell api`） |
+| `creds.*` | Credential Manager 凭据元数据/设置/清除（设置时传入明文一次，列表只返回 ref 与用户名） | GUI 主窗口与 CLI（CLI 经 `rshell api` 显式管理凭据库；CLI 临时/Agent 会话本身仍不会自动写/修改凭据，敏感参数避免命令行） |
+| `quickcmd.*` / `highlight.*` / `trigger.*` | 快速命令、高亮规则、触发规则 CRUD/排序（文档 11） | GUI 主窗口与 CLI（配置/规则管理；实际发送/触发仍只作用用户交互会话，Agent 会话不执行发送类触发） |
+| `zmodem.accept` / `zmodem.cancel` | 接受/取消待处理的 Zmodem 传输；事件 `zmodem.prompt/progress/finished` | GUI：当前 owner 用户 SSH 会话；CLI：自己拥有的 Agent SSH 会话（`transfer_id` 必须匹配；事件订阅者/观察窗口呈现提示与进度） |
+| `logs.session_toggle` / `logs.session_status` | 会话日志开关/状态；事件 `log.status` | GUI：仅 owner=gui 用户会话（含本地）；CLI：仅可对自己的 Agent 会话发起但 session actor 返回 `LOGGING_NOT_SUPPORTED`（Agent 永不写日志，SRV-04；不可访问 GUI 用户会话） |
+| `import.xshell` | 批量导入 Xshell 会话文件 | GUI 主窗口与 CLI（CLI 经 `rshell api`；导入写入配置库同 daemon 事务校验） |
+| `lock.*` | `lock.status/lock/verify/set_password/remove_password/reset/activity/configure`；事件 `lock.state { locked, has_master_password, auto_lock_minutes }` | GUI 主窗口与 CLI 均可调用（校验在 daemon 完成，返回布尔；锁不阻止 CLI/Agent 会话运行） |
+| `auth.answer` / `auth.cancel` / `hostkey.reply` | 应答/取消进行中的认证提示；确认未知主机密钥（`hostkey.reply { request_id, accept }`） | `auth.answer`/`auth.cancel`：发起对应 `session.create` 的连接（GUI 或 CLI）；`hostkey.reply`：仅 GUI 主窗口发起且同一连接 id（CLI 不交互确认主机密钥，使用 Strict/`--accept-new`） |
 
 ## 2.5 订阅、快照与背压
 
@@ -187,12 +187,17 @@
 | `session.kill` | CLI 可（销毁 Agent 会话） | 仅当前 owner GUI 连接可（关闭用户会话）；GUI 永远不能 kill Agent 会话 |
 | `ui.show_session` | CLI 可（显示观察页签） | 不允许（无意义） |
 | `ui.observer_opened` / `ui.observer_closed` | 不允许（CLI 无观察窗口） | 仅 `client="observer"` 的观察窗口连接可；主窗口连接（`client="gui"`）返回 `PERMISSION_DENIED`（只有观察窗口能上报打开/关闭状态） |
-| `sftp.*` / `zmodem.*` / `logs.*` / `config.*` / `local.shells` / `keys.*` / `knownhosts.*` / `creds.*` / `lock.*` / `quickcmd.*` / `highlight.*` / `trigger.*` / `import.xshell` | GUI 可；CLI 仅 `daemon.*`/`hello`/会话控制相关（不开放配置写；Agent 会话不提供 GUI 控制/日志/Zmodem/SFTP 能力） | GUI 可（目标会话须为用户会话且为本连接所有；Zmodem 仅用户 SSH 会话，日志允许用户本地会话） |
+| `config.*` / `local.shells` / `keys.*` / `knownhosts.*` / `creds.*` / `quickcmd.*` / `highlight.*` / `trigger.*` / `lock.*` / `import.xshell` | GUI 主窗口与 CLI 均可调用（同用户全局配置/管理；观察者拒绝；CLI 不访问 GUI 用户会话；响应不含秘密） | GUI 主窗口与 CLI 均可调用；不涉及其他用户会话（CLI 无用户会话） |
+| `sftp.*` | CLI：仅自己拥有的 Agent SSH 会话（除 `sftp.list_local` 外均按 `sessionId` 校验 owner；`sftp.transfer.*` 必填 `sessionId`，取消的 `transferId` 须属于该会话） | 仅当前 owner GUI 连接的用户 SSH 会话（同样按 `sessionId` 校验 owner；`sftp.transfer.*` 必填 `sessionId`）；非 owner/其他 GUI 拒绝；本地会话返回 `SFTP_NOT_AVAILABLE` |
+| `zmodem.accept` / `zmodem.cancel` | CLI：自己拥有的 Agent SSH 会话（transfer_id 校验） | 仅当前 owner GUI 连接的用户 SSH 会话 |
+| `logs.session_toggle` / `logs.session_status` | CLI：仅可验证 owner 后转发至自有 Agent 会话，session actor 返回 `LOGGING_NOT_SUPPORTED`（不写日志，SRV-04；不可访问用户会话） | 仅当前 owner GUI 连接的用户会话（含本地）；其他 GUI 拒绝 |
 
 补充规则：
 
 - **角色不是自报权限**：观察者只读不依赖 GUI 主动“不发输入”；即使 GUI 观察页的 JS 被篡改后直接向 daemon 发送 `session.input`/`resize`/`session.kill`/`session.signal`/`run.exec`，都会因 `conn.kind == "gui"` 且目标为 Agent 会话而被拒绝并记录安全日志（OBS-03）。
 - **Agent 会话不存在 GUI 控制通道**：协议中没有“observer 写入”类 op；`observer.subscribe` 处理路径只注册只读订阅，不返回任何写句柄。
+- **CLI 能力对等（CLI-15）**：CLI 与 GUI 主窗口同为受信任的本机客户端角色，可调用配置/管理/规则/密钥/凭据/known_hosts/lock/import/SFTP（限自有 Agent SSH 会话）等非界面操作；但会话级操作始终按 `owner` 判定（CLI 只能操作 `owner.kind == Cli` 的 Agent 会话，GUI 只能操作自己的用户会话），观察者只读，Agent 会话永不写日志，`ui.*` 与窗口控制仅 GUI 主窗口可调用。
+- **管理操作授权**：`config.*`/`keys.*`/`knownhosts.*`/`creds.*`/`quickcmd.*`/`highlight.*`/`trigger.*`/`lock.*`/`import.xshell`/`local.shells` 由 CLI 调用时按同一 daemon 用户/SID 与 token 认证，不因客户端种类被拒绝；敏感字段（secret/口令）仅单次 IPC 传入且响应与日志脱敏，CLI 不自动持久化凭据。
 - **用户会话与 GUI 连接同生命周期**：GUI 连接断开即关闭该连接拥有的全部用户会话，防止孤儿会话与凭据留存；Agent 会话不绑定连接生命周期。
 - 被拒绝操作返回 `PERMISSION_DENIED`（不泄漏目标终端内容）；日志记录连接 id、op、目标 id、结果码。
 

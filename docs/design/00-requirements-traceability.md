@@ -1,10 +1,10 @@
 # 00 需求追踪矩阵（REQUIREMENTS ↔ 设计 ↔ 验证）
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.12，共 84 条）
+> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.15，共 85 条）
 > 相关文档：[01](./01-architecture-and-daemon.md) · [02](./02-ipc-protocol-and-security.md) · [03](./03-ssh-transport-auth-hostkeys.md) · [04](./04-session-engine.md) · [05](./05-agent-cli.md) · [06](./06-agent-observer-window.md) · [07](./07-terminal-and-rendering.md) · [08](./08-gui-shell-and-profiles.md) · [09](./09-sftp.md) · [10](./10-profiles-keys-credentials-lock.md) · [11](./11-terminal-tools.md) · [12](./12-packaging-nfr-testing.md)
 > 更新日期：2026-12-27
-> 校验脚本：`node scripts/check-traceability.mjs`（校验 84 条 ID 与 REQUIREMENTS 一一对应、追踪矩阵无缺项、文档相对链接存在）
+> 校验脚本：`node scripts/check-traceability.mjs`（校验 85 条 ID 与 REQUIREMENTS 一一对应、追踪矩阵无缺项、文档相对链接存在）
 
 ---
 
@@ -13,7 +13,7 @@
 | 类别 | 需求数 | 已关联设计 | 已关联验证/验收 | 覆盖结论 |
 | --- | --- | --- | --- | --- |
 | GEN（总体） | 4 | 4 | 4 | 全覆盖 |
-| CLI（Agent CLI） | 14 | 14 | 14 | 全覆盖 |
+| CLI（Agent CLI） | 15 | 15 | 15 | 全覆盖 |
 | OBS（观察窗口） | 8 | 8 | 8 | 全覆盖 |
 | SRV（后台服务/会话内核） | 6 | 6 | 6 | 全覆盖 |
 | AUTH（SSH 认证与连接） | 11 | 11 | 11 | 全覆盖 |
@@ -23,9 +23,9 @@
 | KEY（密钥与 known_hosts） | 3 | 3 | 3 | 全覆盖 |
 | TOOL（Xshell 工具能力） | 7 | 7 | 7 | 全覆盖 |
 | NFR（非功能） | 7 | 7 | 7 | 全覆盖 |
-| **合计** | **84** | **84** | **84** | **84 / 84** |
+| **合计** | **85** | **85** | **85** | **85 / 85** |
 
-- **设计覆盖结论**：全部 84 条需求均有至少一个主设计章节落点；各设计文档末尾的“需求覆盖对照/覆盖与测试”提供反向索引。设计按功能粒度拆分（01–12），无“仅一句带过”的需求。
+- **设计覆盖结论**：全部 85 条需求均有至少一个主设计章节落点；各设计文档末尾的“需求覆盖对照/覆盖与测试”提供反向索引。设计按功能粒度拆分（01–12），无“仅一句带过”的需求。
 - **验证入口说明**：表中“验证/验收”列给出对应测试套件（见 12 §12.9.1）与关键验收点；未实现代码前，测试套件 ID 是实施与验收契约，不是已完成记录。里程碑按需求文档标注（M0–M4；完整版不裁剪任何需求）。
 - **测试套件图例**：`UT-PROTO` 协议/权限矩阵单元；`UT-AUTH` 认证/主机密钥/密钥单元；`UT-TERM` 编码/影子终端/快照单元；`UT-CONFIG` SQLite/配置单元；`UT-TOOLS` 日志/规则/Zmodem/导入/锁定单元；`UT-SEC` 脱敏/路径/凭据抽象单元；`IT-SSH` 真实 SSH 夹具集成；`IT-SESSION-CLI` CLI 黑盒集成；`IT-OBS` 观察窗口集成；`IT-SFTP` SFTP 集成；`IT-TOOLS` 工具集成；`IT-GUI` 前端单测/E2E；`PERF-01..05` 性能基准；`SOAK-24H` 稳定性；`SEC` 安全清单；`COMPAT` 兼容性/安装矩阵；`MANUAL` 手工验收（12 §12.11）。
 - **维护规则**：任何需求新增/变更 → 先改 `docs/REQUIREMENTS.md` → 再改受影响设计文档与本节矩阵/各文档覆盖对照 → 实现后在此登记测试/验收证据链接或工单号 → CI `check-traceability.mjs` 必须通过；不得出现“需求 ID 无设计”或“无验证入口”。
@@ -38,7 +38,7 @@
 | --- | --- | --- | --- | --- |
 | GEN-01 | 产品定位：Windows 桌面 SSH 客户端 + Agent CLI + 只读观察窗口，共用会话内核 | 01 §1.1、§1.2、§1.6；05 §5.1；06 §6.1 | IT-SESSION-CLI / IT-OBS / IT-GUI 主链路；12 §12.9.3 UA-1/UA-2/UA-3；MANUAL | 完整版 |
 | GEN-02 | 仅支持 Windows x64（Win10 1909+/Win11），依赖 WebView2 与 ConPTY | 01 §1.2、§1.4；12 §12.5.1、§12.11 | COMPAT：Win10/Win11 干净 VM 安装运行；12 §12.11 系统矩阵 | 完整版 |
-| GEN-03 | 完整功能目标：全部需求 ID 最终覆盖，允许分期但不得永久降级 | 12 §12.9.3、§12.10；本矩阵 §追踪总述 | `check-traceability.mjs`：84/84；M4 全量回归；发布检查清单 12 §12.10 | 完整版 |
+| GEN-03 | 完整功能目标：全部需求 ID 最终覆盖，允许分期但不得永久降级 | 12 §12.9.3、§12.10；本矩阵 §追踪总述 | `check-traceability.mjs`：85/85；M4 全量回归；发布检查清单 12 §12.10 | 完整版 |
 | GEN-04 | 技术路线：Tauri 2 + React/TS/AntD/xterm.js + Rust(tokio/russh/russh-sftp/portable-pty/alacritty_terminal) + Named Pipe + SQLite + CredMan + NSIS/MSI | 01 §1.3、§1.4；02 §2.1；12 §12.5、§12.9.2 | 设计评审/依赖清单审查；CI 构建与安装包产物检查；`cargo audit`/前端审计 | 完整版 |
 
 ---
@@ -59,8 +59,9 @@
 | CLI-10 | 自动确保 GUI/观察窗口（未抑制时）；`--no-show` 禁弹窗；无图形静默继续 | 06 §6.2.3、§6.4；05 §5.4.3、§5.6.1；02 §2.4.3 | IT-OBS + IT-SESSION-CLI：首次自动弹窗/页签；`--no-show` 无窗口；无桌面环境静默成功（延迟/冷却符合 06） | M1 |
 | CLI-11 | `--show` 与 `rshell show` 显式重开并聚焦会话页签 | 06 §6.2.3、§6.2.2；05 §5.6.7；02 §2.4.3 | IT-OBS：关闭窗口后 `--show`/`show` 重开、抑制解除、快照续流、聚焦正确 | M1 |
 | CLI-12 | `kill`/`close` 立即销毁会话，重复调用幂等返回可识别状态 | 05 §5.6.8；04 §4.2、§4.8.3 | IT-SESSION-CLI：立即销毁/资源释放/退出原因；二次调用返回 killed:false；后续复用 `SESSION_NOT_FOUND` | M0 |
-| CLI-13 | 空闲 TTL 默认 3600s、可全局/单会话覆盖；等待中/交互操作暂停、观看不计活动；超时销毁无历史 | 04 §4.7；05 §5.9.2；02 §2.4.2 | IT-SESSION-CLI：缩短 TTL 自动销毁；`run`/`wait` 进行中不被误杀；观察/列表刷新不续期；销毁后不可恢复 | M0 |
+| CLI-13 | 空闲 TTL：Agent/CLI 默认 600s（全局 `daemon.default_ttl_seconds` 可配）、GUI 创建默认 0 不限时；可单会话覆盖；等待中/交互操作暂停、观看不计活动；超时销毁无历史 | 04 §4.7；05 §5.9.2；02 §2.4.2 | IT-SESSION-CLI：默认 600s 与配置覆盖、缩短 TTL 自动销毁；`run`/`wait` 进行中不被误杀；观察/列表刷新不续期；GUI 会话默认 0；销毁后不可恢复 | M0 |
 | CLI-14 | 不同会话并行；同一会话单 `run` 串行，`--queue` 排队；等待期间允许 send/capture/wait/signal；无错乱 | 05 §5.9.1、§5.6.1；04 §4.5.1 | IT-SESSION-CLI：并发脚本压力测试（无交叉输出/状态损坏）；`SESSION_BUSY`；队列 FIFO 与超时；交互并行场景 | M0 |
+| CLI-15 | CLI 能力对等与自描述帮助：GUI 非界面能力均可由 CLI 原生/通用 `rshell api <op>` 访问（遵守 owner/角色隔离与日志边界），支持 `-help`/help 子命令，skill 详细记录 CLI 能力与权限 | 05 §5.2、§5.6.9、§5.7–§5.10；02 §2.4.4、§2.6；10/11 权限与操作；`skills/rshell/SKILL.md` 及 `references/cli-reference.md` | IT-SESSION-CLI：`rshell -help`/`help <cmd>`/`<cmd> -help`；`rshell api` 调用 config/creds/knownhosts/keys/quickcmd/highlight/trigger/lock/import、自有 Agent 会话 SFTP，越权/观察者/GUI 会话隔离与 Agent logs 拒绝；安装包 skill 一致 | M0–M3 |
 
 ---
 
@@ -196,7 +197,7 @@
 
 ## 13. 设计与测试覆盖自检记录
 
-- **ID 完整性**：需求文档 84 条 = 本矩阵 84 条；按类别计数 4+14+8+6+11+8+11+5+3+7+7 = 84。
+- **ID 完整性**：需求文档 85 条 = 本矩阵 85 条；按类别计数 4+15+8+6+11+8+11+5+3+7+7 = 85。
 - **设计文档覆盖**：每条需求至少指向 01–12 中一个主章节 + 支撑章节；各设计文档末尾“需求覆盖对照”逐一列出对应需求 ID，可作为反向追踪入口。
 - **验证入口**：每条需求至少一个测试套件（12 §12.9.1）或验收条目（12 §12.9.3 / §12.11 / MANUAL）；尚需实施阶段补齐的仅是具体测试代码与证据，而非设计或验收标准。
 - **跨文档一致性**：操作/事件统一以 02 §2.4.3–§2.4.4、§2.6、§2.7.2 为准；路径与常量统一以 12 §12.6 为准；错误码统一以 12 §12.7 为准；认证字段统一以 02 §2.7.2 为准；新旧命名冲突已清理（`ui.window_opened`/`ui.session_move_window`/`session.attach`/`creds.*`/`auth.prompt`/`hostkey.confirm` 等；端口转发与打印已移出范围）。

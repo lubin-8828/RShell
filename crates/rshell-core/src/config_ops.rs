@@ -72,10 +72,10 @@ impl Core {
         if !family {
             return None;
         }
-        if !conn.is_gui_main() {
+        if !conn.is_gui_main() && !conn.is_cli() {
             return Some(Err(RpcError::new(
                 codes::PERMISSION_DENIED,
-                "只有 GUI 主窗口连接可以访问配置操作",
+                "只有 CLI 或 GUI 主窗口连接可以访问配置操作",
             )));
         }
         let res = match op {
@@ -337,6 +337,10 @@ impl Core {
             ("terminal.copy_on_select", json!(false)),
             ("terminal.paste_multiline_confirm", json!(true)),
             ("logging.enabled", json!(false)),
+            (
+                "daemon.default_ttl_seconds",
+                json!(rshell_types::DEFAULT_TTL_SECONDS),
+            ),
             ("local.shell", json!("powershell")),
             ("local.cwd", json!("")),
         ] {

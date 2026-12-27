@@ -31,7 +31,8 @@ const DEFAULT_WAIT_TIMEOUT: &str = "30s";
     name = "rshell",
     version,
     about = "RShell headless CLI（面向 Agent 的 SSH 会话控制）",
-    disable_help_subcommand = true
+    long_about = "RShell headless CLI：面向 Agent 与自动化的 SSH/本地持久会话控制。\n\n核心命令：new / run / send / capture / wait / signal / resize / list / status / show / kill / close / daemon。\n管理与工具能力（配置、凭据、known_hosts、密钥、快速命令、高亮/触发规则、工作区锁定、Xshell 导入，以及自有 Agent 会话的 SFTP）使用 `rshell api <op>` 调用 daemon JSON-RPC 操作。\n会话级操作始终按角色与所有权隔离：CLI 只能访问自己的 Agent 会话，不能访问 GUI 用户会话；Agent 会话不写日志。\n帮助：rshell -help | rshell help [command] | rshell <command> --help",
+    after_help = "示例:\n  rshell new user@host --name dev --show --json\n  rshell run -s dev --json -- \"uname -a\"\n  rshell api config.tree.get --json\n  rshell api config.settings.set --params-file settings.json --json\n  rshell api keys.list --json\n  rshell -help\n\n详细 CLI 命令、API 操作目录、权限边界与示例见 skills/rshell/SKILL.md 与 skills/rshell/references/cli-reference.md"
 )]
 struct Cli {
     /// stdout 只输出一个 JSON 文档（错误也是 JSON）
@@ -52,7 +53,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Cmd {
-    /// 创建 Agent 会话（SSH；本地会话将在 M2 提供）
+    /// 创建 Agent 会话（SSH 或 --local 本地会话）
     New(NewArgs),
     /// 在会话中执行命令并等待完成
     Run(RunArgs),
@@ -75,6 +76,11 @@ enum Cmd {
     /// 立即销毁会话（幂等）
     #[command(alias = "close")]
     Kill,
+    /// 调用任意 daemon JSON-RPC 操作（配置/密钥/规则/SFTP 等管理能力）
+    #[command(
+        long_about = "调用任意 daemon JSON-RPC 操作（管理/工具能力，CLI 能力 ≥ GUI）。\n\n用法:\n  rshell api <op> [--params <json> | --params-file <path> | --params-stdin] [--json]\n\n参数必须是 JSON 对象；三种参数来源互斥，省略时为 {}。成功时 stdout 始终输出单个 JSON 结果文档（等价 --json）。会话级操作仍按 owner 校验：CLI 只能操作自己的 Agent 会话，不能访问 GUI 用户会话；Agent 会话 logs.* 返回 LOGGING_NOT_SUPPORTED。\n完整操作目录/参数/示例见 skill references/cli-reference.md。"
+    )]
+    Api(ApiArgs),
     /// 管理后台 daemon
     Daemon(DaemonArgs),
 }
@@ -230,6 +236,22 @@ struct ResizeArgs {
 }
 
 #[derive(Args, Debug)]
+struct ApiArgs {
+    /// daemon JSON-RPC 操作名，如 config.tree.get / keys.list / session.create / sftp.list_remote
+    #[arg(value_name = "OP")]
+    op: String,
+    /// 内联 JSON 参数对象（密码/口令等敏感值请改用 --params-file 或 --params-stdin）
+    #[arg(long, value_name = "JSON", conflicts_with_all = ["params_file", "params_stdin"])]
+    params: Option<String>,
+    /// 从 UTF-8 文件读取 JSON 参数对象
+    #[arg(long = "params-file", value_name = "PATH", conflicts_with_all = ["params", "params_stdin"])]
+    params_file: Option<PathBuf>,
+    /// 从 stdin 读取 JSON 参数对象
+    #[arg(long = "params-stdin", conflicts_with_all = ["params", "params_file"])]
+    params_stdin: bool,
+}
+
+#[derive(Args, Debug)]
 struct DaemonArgs {
     #[command(subcommand)]
     cmd: DaemonCmd,
@@ -246,9 +268,30 @@ enum DaemonCmd {
 // Entry point & output helpers
 // ---------------------------------------------------------------------------
 
+fn normalize_help_args(mut raw: Vec<String>) -> Vec<String> {
+    let mut after_double_dash = false;
+    for arg in raw.iter_mut().skip(1) {
+        if after_double_dash {
+            continue;
+        }
+        if arg == "--" {
+            after_double_dash = true;
+            continue;
+        }
+        if arg == "-help" {
+            *arg = "--help".to_string();
+        }
+    }
+    raw
+}
+
 fn main() {
-    let raw: Vec<String> = std::env::args().collect();
-    let pre_json = raw.iter().any(|a| a == "--json");
+    let raw = normalize_help_args(std::env::args().collect());
+    let pre_json = raw
+        .iter()
+        .skip(1)
+        .take_while(|a| a.as_str() != "--")
+        .any(|a| a == "--json" || a == "api");
     let cli = match Cli::try_parse_from(&raw) {
         Ok(c) => c,
         Err(e) => {
@@ -286,11 +329,12 @@ fn main() {
 
 async fn run_cli(cli: Cli) -> i32 {
     let json = cli.json;
+    let api_always_json = matches!(&cli.cmd, Cmd::Api(_));
     match execute(cli).await {
         Ok(code) => code,
         Err(e) if e.code == EPIPE_CODE => 0,
         Err(e) => {
-            if json {
+            if json || api_always_json {
                 let _ = print_json(&json!({"error": error_value(&e)}));
             }
             let _ = writeln!(std::io::stderr(), "error[{}]: {}", e.code, e.message);
@@ -361,8 +405,51 @@ async fn execute(cli: Cli) -> RpcResult<i32> {
         Cmd::Status => cmd_status(json, verbose, quiet, session).await,
         Cmd::Show => cmd_show(json, verbose, quiet, session).await,
         Cmd::Kill => cmd_kill(json, verbose, quiet, session).await,
+        Cmd::Api(args) => cmd_api(args, verbose, quiet).await,
         Cmd::Daemon(args) => cmd_daemon(args, json, verbose, quiet).await,
     }
+}
+
+fn parse_api_params(args: &ApiArgs) -> RpcResult<Value> {
+    let raw = if let Some(inline) = &args.params {
+        inline.clone()
+    } else if let Some(path) = &args.params_file {
+        std::fs::read_to_string(path)
+            .map_err(|e| invalid(format!("读取 --params-file 失败：{e}")))?
+    } else if args.params_stdin {
+        let mut buf = String::new();
+        std::io::stdin()
+            .read_to_string(&mut buf)
+            .map_err(|e| invalid(format!("读取 --params-stdin 失败：{e}")))?;
+        buf
+    } else {
+        "{}".to_string()
+    };
+    let value: Value =
+        serde_json::from_str(&raw).map_err(|e| invalid(format!("API 参数不是合法 JSON：{e}")))?;
+    if !value.is_object() {
+        return Err(invalid("API 参数必须是 JSON 对象"));
+    }
+    Ok(value)
+}
+
+async fn cmd_api(args: ApiArgs, verbose: bool, quiet: bool) -> RpcResult<i32> {
+    let params = parse_api_params(&args)?;
+    if verbose {
+        let _ = writeln!(
+            std::io::stderr(),
+            "api: op={} params_bytes={}",
+            args.op,
+            params.to_string().len()
+        );
+    }
+    let interaction = Interaction::new(false);
+    let (client, mut events) = ensure_daemon().await?;
+    let result =
+        request_with_interaction(&client, &mut events, &args.op, params, &interaction).await?;
+    print_json(&result)?;
+    let _ = quiet;
+    Ok(0)
 }
 
 // ---------------------------------------------------------------------------
@@ -2544,5 +2631,71 @@ mod console {
 
     pub fn read_line_hidden() -> io::Result<Option<String>> {
         imp::read_line_hidden()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_alias_is_normalized_except_after_double_dash() {
+        let out = normalize_help_args(vec![
+            "rshell".into(),
+            "new".into(),
+            "-help".into(),
+            "--".into(),
+            "-help".into(),
+        ]);
+        assert_eq!(out, vec!["rshell", "new", "--help", "--", "-help"]);
+    }
+
+    #[test]
+    fn help_subcommand_and_help_alias_parse() {
+        let help = Cli::try_parse_from(["rshell", "help", "api"]).unwrap_err();
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+        let cli = Cli::try_parse_from(normalize_help_args(vec![
+            "rshell".into(),
+            "api".into(),
+            "-help".into(),
+        ]));
+        let err = cli.unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+    }
+
+    #[test]
+    fn api_args_and_params_parse() {
+        let cli =
+            Cli::try_parse_from(["rshell", "api", "config.tree.get", "--params", "{\"k\":1}"])
+                .unwrap();
+        let Cmd::Api(args) = cli.cmd else {
+            panic!("expected api");
+        };
+        assert_eq!(args.op, "config.tree.get");
+        let params = parse_api_params(&args).unwrap();
+        assert_eq!(params["k"], 1);
+
+        let cli = Cli::try_parse_from(["rshell", "api", "keys.list"]).unwrap();
+        let Cmd::Api(args) = cli.cmd else {
+            panic!("expected api");
+        };
+        assert!(parse_api_params(&args).unwrap().is_object());
+
+        let cli = Cli::try_parse_from(["rshell", "api", "x", "--params", "[]"]).unwrap();
+        let Cmd::Api(args) = cli.cmd else {
+            panic!("expected api");
+        };
+        assert_eq!(
+            parse_api_params(&args).unwrap_err().code,
+            codes::INVALID_ARGUMENT
+        );
+    }
+
+    #[test]
+    fn ttl_cli_default_is_omitted_and_range_enforced() {
+        assert_eq!(validate_ttl(None).unwrap(), None);
+        assert_eq!(validate_ttl(Some("60s")).unwrap(), Some(60));
+        assert!(validate_ttl(Some("0")).is_err());
+        assert!(validate_ttl(Some("604801s")).is_err());
     }
 }

@@ -11,7 +11,7 @@ use argon2::password_hash::{
     rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
 };
 use argon2::Argon2;
-use rshell_types::{codes, RpcError, RpcResult};
+use rshell_types::{codes, RpcError, RpcResult, SessionOwnerKind};
 use russh_sftp::client::SftpSession;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -84,6 +84,34 @@ fn bool_param(v: &Value, k: &str, default: bool) -> bool {
     v.get(k).and_then(|x| x.as_bool()).unwrap_or(default)
 }
 
+fn session_id_param(params: &Value) -> Option<&str> {
+    str_param(params, "sessionId").or_else(|| str_param(params, "session_id"))
+}
+
+fn authorize_m3_session(core: &Core, conn: &ConnHandle, sid: &str) -> RpcResult<()> {
+    let handle = core.lookup_session(sid).ok_or_else(|| {
+        if conn.is_cli() {
+            err(codes::SESSION_NOT_FOUND, "会话不存在")
+        } else {
+            err(codes::PERMISSION_DENIED, "会话不存在或无权访问")
+        }
+    })?;
+    let meta = handle
+        .meta
+        .lock()
+        .map_err(|_| err(codes::INTERNAL_ERROR, "会话元数据锁失效"))?;
+    if conn.is_cli() {
+        if meta.owner.kind != SessionOwnerKind::Cli {
+            return Err(err(codes::SESSION_NOT_FOUND, "会话不存在"));
+        }
+    } else if meta.owner.kind != SessionOwnerKind::Gui
+        || meta.owner.owner_conn_id != conn.conn_num()
+    {
+        return Err(err(codes::PERMISSION_DENIED, "会话不存在或无权访问"));
+    }
+    Ok(())
+}
+
 fn core_config_get(core: &Core, key: &str) -> Option<String> {
     core.inner
         .config
@@ -147,11 +175,28 @@ impl Core {
         if !family {
             return None;
         }
-        if !conn.is_gui_main() {
+        if !conn.is_gui_main() && !conn.is_cli() {
             return Some(Err(err(
                 codes::PERMISSION_DENIED,
-                "只有 GUI 主窗口连接可以访问工具与传输操作",
+                "只有 CLI 或 GUI 主窗口连接可以访问工具与传输操作",
             )));
+        }
+        // 会话级工具/SFTP/日志必须按 owner 授权：CLI 只能访问自己的 Agent 会话，
+        // GUI 主窗口只能访问自己的用户会话；其余情况（观察者）已在上方拒绝。
+        if op.starts_with("logs.") {
+            let Some(sid) = session_id_param(&params) else {
+                return Some(Err(RpcError::invalid("缺少 session_id")));
+            };
+            if let Err(e) = authorize_m3_session(self, conn, sid) {
+                return Some(Err(e));
+            }
+        } else if op.starts_with("sftp.") && op != "sftp.list_local" {
+            let Some(sid) = session_id_param(&params) else {
+                return Some(Err(RpcError::invalid("缺少 sessionId")));
+            };
+            if let Err(e) = authorize_m3_session(self, conn, sid) {
+                return Some(Err(e));
+            }
         }
         let res = match op {
             // ---- quick commands ----
@@ -1410,7 +1455,7 @@ impl Core {
     }
 
     fn sftp_transfer_list(&self, params: Value) -> RpcResult<Value> {
-        let sid = str_param(&params, "sessionId").or_else(|| str_param(&params, "session_id"));
+        let sid = session_id_param(&params).ok_or_else(|| RpcError::invalid("缺少 sessionId"))?;
         let items: Vec<Value> = self
             .inner
             .m3
@@ -1418,13 +1463,14 @@ impl Core {
             .lock()
             .map_err(|_| err(codes::INTERNAL_ERROR, "传输状态失效"))?
             .values()
-            .filter(|t| sid.map(|s| t.session_id == s).unwrap_or(true))
+            .filter(|t| t.session_id == sid)
             .map(|t| transfer_json(t))
             .collect();
         Ok(json!({"items": items}))
     }
 
     fn sftp_transfer_cancel(&self, params: Value) -> RpcResult<Value> {
+        let sid = session_id_param(&params).ok_or_else(|| RpcError::invalid("缺少 sessionId"))?;
         let id = str_param(&params, "transferId")
             .or_else(|| str_param(&params, "transfer_id"))
             .or_else(|| str_param(&params, "id"))
@@ -1437,6 +1483,9 @@ impl Core {
             .ok()
             .and_then(|m| m.get(id).cloned())
         {
+            if st.session_id != sid {
+                return Err(err(codes::SESSION_NOT_FOUND, "传输任务不存在"));
+            }
             st.cancel.store(true, Ordering::SeqCst);
             Ok(json!({"ok": true}))
         } else {
@@ -1445,10 +1494,10 @@ impl Core {
     }
 
     fn sftp_transfer_cancel_all(&self, params: Value) -> RpcResult<Value> {
-        let sid = str_param(&params, "sessionId").or_else(|| str_param(&params, "session_id"));
+        let sid = session_id_param(&params).ok_or_else(|| RpcError::invalid("缺少 sessionId"))?;
         if let Ok(map) = self.inner.m3.transfers.lock() {
             for t in map.values() {
-                if sid.map(|s| t.session_id == s).unwrap_or(true) {
+                if t.session_id == sid {
                     t.cancel.store(true, Ordering::SeqCst);
                 }
             }
@@ -1457,6 +1506,7 @@ impl Core {
     }
 
     fn sftp_transfer_clear_finished(&self, params: Value) -> RpcResult<Value> {
+        let sid = session_id_param(&params).ok_or_else(|| RpcError::invalid("缺少 sessionId"))?;
         let keep_failed = params
             .get("keepFailed")
             .or_else(|| params.get("keep_failed"))
@@ -1464,6 +1514,9 @@ impl Core {
             .unwrap_or(true);
         if let Ok(mut map) = self.inner.m3.transfers.lock() {
             map.retain(|_, t| {
+                if t.session_id != sid {
+                    return true;
+                }
                 let s = t.state.lock().map(|s| s.clone()).unwrap_or_default();
                 if s == "failed" {
                     keep_failed

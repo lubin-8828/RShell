@@ -1,6 +1,6 @@
 ---
 name: rshell
-description: Use RShell (rshell.exe) through its headless CLI to open and reuse persistent SSH or local shell sessions, run commands, stream long jobs, wait for patterns, send keystrokes, capture terminal output, and show the user a read-only observer window (shown by default; the skill can open it itself without requiring the main GUI window). Trigger when the user mentions RShell, rshell.exe, keeping an SSH session alive across multiple commands, driving an interactive terminal, or showing a terminal session to the user. Not for editing RShell source code unless combined with development work; when changing RShell CLI/skill behavior, update the maintained skill in the RShell project.
+description: Use RShell (rshell.exe) through its headless CLI to open and reuse persistent SSH or local shell sessions, run commands, stream long jobs, wait for patterns, send keystrokes, capture terminal output, show the user a read-only observer window (shown by default; the skill can open it itself without requiring the main GUI window), and manage RShell configuration/credentials/keys/rules/SFTP/lock via the generic `rshell api <op>` JSON-RPC entry. Trigger when the user mentions RShell, rshell.exe, keeping an SSH session alive across multiple commands, driving an interactive terminal, showing a terminal session to the user, or managing RShell profiles/keys/rules/SFTP from CLI. Not for editing RShell source code unless combined with development work; when changing RShell CLI/skill behavior, update the maintained skill in the RShell project.
 ---
 
 # RShell 远程/本地会话使用指南
@@ -15,7 +15,9 @@ RShell 是 Windows 上的有状态终端工具：`rshell.exe` 是 Agent/自动�
 - 用户想看会话实时画面（只读观察窗口）；
 - 需要保持会话直到后续步骤，而不是一次性的 `ssh host cmd`。
 
-不需要时：如果只是一次性、无状态命令且用户没提 RShell，用普通 shell/SSH 工具即可。RShell 的 GUI 专属能力（SFTP 树状文件浏览器、会话底部快速命令栏、凭据库、键盘交互弹窗、多会话同步输入/批量发送、会话窗格垂直/水平/瓷砖排列与独立窗格标题/合并排列、跨窗口拖拽会话/拖出桌面新建窗口、非活动页签后台输出徽标）不是 `rshell.exe` CLI 操作，不要试图用 CLI 调用。
+不需要时：如果只是一次性、无状态命令且用户没提 RShell，用普通 shell/SSH 工具即可。
+
+CLI 能力覆盖（CLI-15）：CLI 能力必须大于等于 GUI 的非界面能力。除原生命令外，配置/主题/快捷键/窗口状态、凭据库、known_hosts、密钥管理、快速命令/高亮/触发规则、工作区锁定、Xshell 导入、自有 Agent SSH 会话的 SFTP、Zmodem 控制等均可通过通用入口 `rshell api <op>` 调用（同用户权限、遵守 owner 隔离；Agent/CLI 会话永远不写日志）。仅 GUI 窗口呈现/窗口控制、观察窗协议、多会话同步输入/窗格排列/跨窗口拖拽/观察页签徽标等界面交互仍由 GUI 提供；需要这些能力时说明它们不是 CLI 命令。完整 API 操作目录/参数/权限/示例见 `references/cli-reference.md`（与本文件同目录）。
 
 ## 2. 找到可执行文件并确认 daemon
 
@@ -28,9 +30,14 @@ RShell 是 Windows 上的有状态终端工具：`rshell.exe` 是 Agent/自动�
 CLI 会自动拉起 daemon；不要手动后台启动 `rshelld.exe`，除非在排查 daemon 故障。需要确认状态时：
 
 ```bash
+rshell -help                         # 总帮助（等价 rshell -h / rshell --help / rshell help）
+rshell help new                      # 子命令帮助；也支持 rshell new --help / rshell new -help
+rshell api --help                    # 通用 API 入口帮助
 rshell daemon status --json
 # 未运行时输出 {"running":false}，退出码仍为 0；下次实际命令会自动拉起 daemon
 ```
+
+> 完整 CLI 命令参数、`rshell api` 全量操作目录、权限边界与示例维护在 `references/cli-reference.md`；不确定用法时先查帮助或该参考文件，不要猜测参数。
 
 > Windows 下在 Git Bash 里路径用 `/c/...` 可用，但传给 RShell 的本地路径最好写 Windows 形式（如 `C:\work\project`）；脚本里优先使用环境变量或双引号路径。
 
@@ -45,6 +52,8 @@ rshell daemon status --json
 7. **`run` 超时不等于杀死命令**：`status:"timeout"`（退出码 124）表示等待超时，远端命令可能仍在运行；用 `status`/`capture`/`wait --run <run_id>` 继续观察，必要时 `signal -s <name> interrupt`，确认无用后 `kill`。
 8. **`run` 远端非零退出仍会输出结果 JSON**：退出码 1–255 对应远端退出码；先读 stdout JSON 的 `status`/`exit_code`/`output`，再决定是否把退出码当作错误。
 9. **`wait` 超时是操作错误**：返回退出码 255 + `WAIT_TIMEOUT`（不是 124）；与 `run` 超时区分。
+10. **管理与工具操作走 `rshell api`**：配置/凭据/known_hosts/密钥/主题/快捷键/窗口状态、quickcmd/highlight/trigger 规则、lock、import.xshell 与自有 Agent SSH 会话 SFTP 等通过 `rshell api <op>` 调用；参数必须是 JSON 对象，优先 `--params-file`/`--params-stdin` 传递含秘密参数。会话级操作仍按 owner 隔离；CLI 不能访问 GUI 用户会话，Agent/CLI 会话调用 `logs.*` 会返回 `LOGGING_NOT_SUPPORTED`（符合 SRV-04）。
+11. **帮助可用性**：`rshell -help`、`rshell help [command]`、`rshell <command> -help/--help` 均应可用；帮助和 `references/cli-reference.md` 是本 skill 的权威 CLI 依据。
 
 ## 4. 标准工作流
 
@@ -59,7 +68,7 @@ rshell new root@example.com --port 22 --name deploy-1 --show --json
 成功输出（实际字段以此为准）：
 
 ```json
-{"session_id":"01a2...","name":"deploy-1","status":"active","local":false,"host":"example.com","port":22,"user":"root","shell":"bash","cols":120,"rows":30,"ttl_seconds":3600,"created_at":"..."}
+{"session_id":"01a2...","name":"deploy-1","status":"active","local":false,"host":"example.com","port":22,"user":"root","shell":"bash","cols":120,"rows":30,"ttl_seconds":600,"created_at":"..."}
 ```
 
 后续命令用 `--name` 的值即可（`-s deploy-1`）。`--name` 在 daemon 内必须唯一，重名返回 `ALREADY_EXISTS`。
@@ -76,7 +85,8 @@ rshell new deploy@example.com --name prod --auth publickey,agent --key "C:\Users
 - 跳板机：`--jump [user@]host[:port]` 可重复（最多 8 跳）。
 - 未知主机：首次失败后向用户确认指纹，再用 `--accept-new` 重试。
 - keyboard-interactive：首次可能返回 `AUTH_INTERACTIVE_REQUIRED`，`details.prompts` 是提示列表；把应答按行准备到文件后重跑 `new`，额外加 `--stdin-answers` 并把文件重定向到 stdin（每提示一行，空行是有效空答案）。不要把密码明文放到命令行。
-- 不传 `--ttl` 默认 3600s；可传 60s–7d（如 `--ttl 6h`），不能传 0；会话闲置到期自动销毁且不保留历史。
+- 不传 `--ttl` 时 Agent/CLI 默认 **600s（10 分钟）**，取 daemon 全局配置 `daemon.default_ttl_seconds`（默认 600，合法 60–604800，可通过 `rshell api config.settings.set` 调整）；可传 `--ttl`（60s–7d，如 `--ttl 6h`）显式覆盖，CLI 不能传 0（API `session.create` 的 `ttl_seconds:0` 表示不限时，GUI 创建的会话默认 0 不限时）。会话闲置到期自动销毁且不保留历史。
+- 需要保存的 profile 能力（root 自动切换/root 密码 CredMan 引用、`connection.loginCommands` 登录后预设命令等）可先用 `rshell api config.profile.*` + `creds.*` 配置，再用 `rshell api session.create --params '{"profile_id":"<id>","name":"...","show":false}'` 创建 Agent 会话（详细 schema 见 `references/cli-reference.md`）。
 
 ### 4.2 执行命令（最常用）
 
@@ -150,6 +160,24 @@ rshell run -s local-1 --json -- "Get-ChildItem"
 - `--local` 与 SSH 连接参数互斥；`--shell` 可用 `auto|powershell|cmd|wsl[:distro]`；`--cwd` 指定启动目录。
 - 本地 PowerShell/cmd 同样支持 `run/send/capture/wait/signal/resize` 和命令状态持久化。
 
+### 4.7 管理与工具能力（通用 `rshell api`）
+
+```bash
+rshell api <op> [--params <json-object> | --params-file <path> | --params-stdin] [--json]
+# 例：
+rshell api config.tree.get --json
+rshell api keys.list --json
+rshell api quickcmd.list --json
+rshell api lock.status --json
+rshell api config.settings.get --params '{"key":"daemon.default_ttl_seconds"}' --json
+```
+
+- 参数必须是 JSON 对象；三种来源互斥，省略为 `{}`；非法 JSON/非对象在连接前报 `INVALID_ARGUMENT`。
+- 成功时 stdout 始终输出**单个 JSON 结果文档**（等价 `--json`）；错误时同样输出错误 JSON，stderr 另有 `error[CODE]: message`。
+- 不触发观察窗口、不订阅事件；认证交互在非 TTY 返回 `AUTH_INTERACTIVE_REQUIRED`（需认证建连请用 `rshell new`）。
+- CLI 可调用：`config.*`、`creds.*`、`knownhosts.*`、`local.shells`、`keys.*`、`quickcmd.*`、`highlight.*`、`trigger.*`、`lock.*`、`import.xshell`、自有 Agent SSH 会话的 `sftp.*` / `zmodem.accept/cancel`；`logs.*` 对 Agent 会话返回 `LOGGING_NOT_SUPPORTED`，不可访问用户会话。
+- 隐藏敏感参数（SSH 密码、secret、主密码等）不要放 `--params` 命令行，使用 `--params-file`/`--params-stdin`，用后删除临时文件。完整操作目录/字段/权限矩阵/示例见 `references/cli-reference.md`。
+
 ## 5. 认证与敏感信息处理
 
 密码/口令来源（按优先级，推荐文件或 stdin）：
@@ -194,6 +222,8 @@ rshell run -s local-1 --json -- "Get-ChildItem"
 | `CONNECT_FAILED` / `CONNECTION_REFUSED` / `DNS_FAILED` / `PROXY_FAILED` | 网络/代理/连接失败；检查地址、端口、网络与代理参数 |
 | `WAIT_TIMEOUT` | `wait` 等待超时（退出码 255）；可调整 `--timeout` 或先 `capture` 查看当前屏幕 |
 | `GUI_UNAVAILABLE` | `show` 无法启动/聚焦图形观察窗口（无图形会话或 GUI 启动失败）；告知用户，会话仍在运行 |
+| `PERMISSION_DENIED` | 越权（观察者/CLI 尝试 GUI 用户会话能力、GUI 控制 Agent 会话、非自有 SFTP、CLI 调 `ui.*` 等）；不要绕过，检查操作对象与角色 |
+| `LOGGING_NOT_SUPPORTED` | Agent/CLI 会话不写日志（SRV-04）；日志仅 GUI 用户会话支持 |
 | `DAEMON_UNAVAILABLE` / `DAEMON_START_FAILED` | daemon 不可用/启动失败；检查 `rshelld.exe` 是否与 CLI 同目录，查看日志 `%LOCALAPPDATA%\RShell\logs\daemon.log` |
 | `RESOURCE_LIMIT` | 会话或队列超上限；清理不用的会话后重试 |
 
@@ -209,7 +239,9 @@ rshell run -s local-1 --json -- "Get-ChildItem"
 - `kill` 后继续用旧名称：会话已销毁，需重新 `new`；或检查 `SESSION_NOT_FOUND`。
 - 在命令行写密码：即使功能可用也属于信息泄漏，改用环境变量文件/stdin。
 - 认为观察窗口关闭会销毁会话：不会；需显式 `kill` 才会结束。
-- 忘记在任务结束时清理长驻会话：会占用 daemon 资源直到 TTL（默认 1h）到期。
+- 忘记在任务结束时清理长驻会话：会占用 daemon 资源直到 TTL（默认 10 分钟，`daemon.default_ttl_seconds` 可配）到期。
+- 不知道/忘记 CLI 用法：先运行 `rshell -help`、`rshell help <command>`、`rshell api --help`，并查阅 `references/cli-reference.md`；不要猜测参数。
+- 用 `rshell api` 传秘密到 `--params` 命令行：会进入进程命令行/历史；改用 `--params-file` 或 `--params-stdin`。
 
 ## 8. Agent 执行清单
 
@@ -225,5 +257,5 @@ rshell run -s local-1 --json -- "Get-ChildItem"
 
 ## 9. Skill 维护（面向 RShell 开发者）
 
-- 本文件是 RShell 项目维护的权威 skill：仓库路径 `skills/rshell/SKILL.md`，安装器会将其安装到用户选择的 Agent skills 目录（PI Agent、Claude Code 或自定义目录）下的 `rshell\SKILL.md`。
-- 任何影响 Agent 使用方式的改动（CLI 命令/参数/输出/错误码/退出码、观察窗口、认证与凭据、安装路径、限制）都必须同步更新本文件，并随安装包重新发布；`CLAUDE.md` 规则 5 强制要求检查。
+- 本 skill 是 RShell 项目维护的权威 Agent 使用说明：仓库目录 `skills/rshell/`，包含本文件与 `references/cli-reference.md`（完整 CLI 命令、全部 `rshell api` 操作目录/参数/权限/示例）。安装器会递归复制整个 `skills/rshell/` 到用户选择的 Agent skills 目录（PI Agent、Claude Code 或自定义目录）下的 `rshell\`。
+- 任何影响 Agent 使用方式的改动（CLI 命令/参数/帮助/输出/错误码/退出码、`rshell api` 操作或权限、观察窗口、认证与凭据、默认 TTL、安装路径、限制）都必须同步更新本文件、`references/cli-reference.md` 以及安装包打包/安装验证（`CLAUDE.md` 规则 5 强制要求检查）。

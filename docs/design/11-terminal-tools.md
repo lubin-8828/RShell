@@ -1,7 +1,7 @@
 # 11 终端工具、会话导入与日志
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：TOOL-01（会话底部快速命令栏）、TOOL-02（高亮规则）、TOOL-03（触发规则）、TOOL-04（Zmodem 传输）、TOOL-07（导入 Xshell 会话）、TOOL-08（会话日志）；支撑 TERM-04（Zmodem 二进制旁路）、GUI-01/GUI-02（工具面板与属性）、OBS-03（观察窗口不提供发送入口）、NFR-03。
+> 覆盖需求：TOOL-01（会话底部快速命令栏）、TOOL-02（高亮规则）、TOOL-03（触发规则）、TOOL-04（Zmodem 传输）、TOOL-07（导入 Xshell 会话）、TOOL-08（会话日志）；支撑 TERM-04（Zmodem 二进制旁路）、GUI-01/GUI-02（工具面板与属性）、OBS-03（观察窗口不提供发送入口）、NFR-03、CLI-15（工具/规则/导入/logs 能力的 CLI 对等与权限边界）。
 > 相关文档：[02 IPC 协议与安全](./02-ipc-protocol-and-security.md)、[04 会话引擎](./04-session-engine.md)、[07 终端与渲染](./07-terminal-and-rendering.md)、[08 GUI 主窗口](./08-gui-shell-and-profiles.md)、[10 凭据与安全](./10-profiles-keys-credentials-lock.md)、[12 非功能/打包/测试](./12-packaging-nfr-testing.md)
 > 说明：TOOL-06 工作区锁定见 [10 文档](./10-profiles-keys-credentials-lock.md) 第 10.6 节。
 
@@ -54,7 +54,7 @@ CREATE TABLE quick_commands (
 - **点击发送**：按钮点击调用 `session.input { session_id, data }` 向当前活跃的用户交互会话发送预设文本（`send_newline=true` 时追加 `\r`），走会话输入编码、所有权与 Zmodem 输入阻断逻辑；无活跃用户会话、活跃页签为 Agent 观察页/只读或会话不可发送时按钮禁用并 tooltip 提示。
 - **管理**：栏内“管理”按钮打开弹窗：分组输入框（新建分组/重命名当前分组）、当前分组下拉、分组上移/下移/删除；命令列表支持上移/下移/编辑/删除；新增或编辑表单含按钮名称、命令文本、自动回车复选框及“添加命令/保存修改/取消编辑”；保存校验并即时刷新栏；关闭弹窗后仍停在当前分组；会话属性“高级”仍可进入当前 profile 组的快捷管理。
 - **发送规则**：沿用下文 11.2.3 的 `quickcmd.*` 操作与 `config.changed` 广播；多窗口各自显示同一配置；窗口布局持久化保存分组选中项/折叠状态（仅非敏感 UI 状态）。
-### 11.2.3 协议操作（`quickcmd.*`，仅 GUI）
+### 11.2.3 协议操作（`quickcmd.*`，GUI 与 CLI 均可管理）
 
 | op | 请求 | 返回 |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ CREATE TABLE quick_commands (
 | `quickcmd.group.create` / `.update` / `.delete` / `.reorder` | `{ name, scope, profile_id? }` / `{ id, name? }` / `{ id }` / `{ ids: [] }` | `{ group }` / `{}` |
 | `quickcmd.command.create` / `.update` / `.delete` / `.reorder` | `{ groupId|group_id, label|name, text|command, sendEnter|send_newline? }` / `{ id, ... }` / `{ id }` / `{ ids: [] }` | `{ command }` / `{}` |
 
-- 发送本身复用 `session.input { session_id, data }`（02/04 文档），不新增“快速命令发送”专用执行接口，避免绕过所有权校验与输入编码/触发规则/日志逻辑；`data` 包含末尾 `\r`（如 `send_newline=true`）。工具管理器不提供发送接口给非 owner/GUI 其他连接；CLI 调用 `quickcmd.*` → `PERMISSION_DENIED`。
+- 发送本身复用 `session.input { session_id, data }`（02/04 文档），不新增“快速命令发送”专用执行接口，避免绕过所有权校验与输入编码/触发规则/日志逻辑；`data` 包含末尾 `\r`（如 `send_newline=true`）。`quickcmd.*` 增删改排序可由 GUI 主窗口或 CLI（`rshell api`）管理，同用户全局配置；发送仍只作用于拥有权限的 GUI 用户活跃会话（快速命令栏不显示于观察窗口），CLI 不能把规则发送到 GUI 用户会话。
 - 测试：全局/profile 组分开展示；点击向活跃用户会话发送文本与自动回车；观察页签/观察窗口禁用且无发送请求；切换标签后面板更新；增删改排序/分组持久化重启保留；profile 删除级联清理；长度/数量校验。
 
 ---
@@ -201,7 +201,7 @@ CREATE TABLE trigger_rules (
 | `zmodem.progress` | `{ transfer_id, session_id, direction, state: "waiting"|"running"|"done_file"|"completed"|"failed"|"cancelled", file_index, file_count, file_name, transferred, total, speed_bps, eta_secs }`（100ms 节流；状态变化立即发） |
 | `zmodem.finished` | `{ transfer_id, session_id, outcome: "completed"|"failed"|"cancelled", files: [{ name, saved_path?, size, outcome, error? }], message? }`；发后会话恢复交互 |
 
-- 权限：仅拥有该用户 SSH 会话的 GUI 连接；CLI/其他 GUI → 拒绝；transfer_id 归属校验防止越权。
+- 权限：GUI 仅拥有该用户 SSH 会话的连接；CLI 仅对自己拥有的 Agent SSH 会话调用 `zmodem.accept/cancel`（`zmodem.*` 请求经 session owner 校验且 `transfer_id` 必须匹配；提示/进度事件由 GUI/订阅者接收）；其他 GUI 或非 owner CLI → 拒绝。
 - 提示事件：Zmodem 的状态与服务统一以 `zmodem.*` 事件为准，由 `zmodem.finished` 驱动 UI toast，不另发 `notify` 事件，避免重复；02 文档 `notify` 保留给触发规则与日志错误。
 
 ---
@@ -239,7 +239,7 @@ CREATE TABLE trigger_rules (
 
 - 导入写入：每个 `.xsh` 独立事务：创建/复用文件夹路径（按源相对目录逐级 `folders`，目标根文件夹由用户选）；创建 `profiles`（`source="xshell_import"` 元数据可选）；校验失败回滚该文件；成功/警告结果写入报告（不写文件内容/秘密到日志）。导入会话**不保存密码/密钥口令**，导入后首次连接 GUI 将提示重新输入；若原配置绑定了密码但被丢弃，profile 认证仍可按用户名+密码方式连接并弹出输入框（`needs_credentials` 不阻止连接，仅 GUI 提示）。
 - 报告统计定义：`imported`（成功且无 warning）、`imported_with_warnings`、`skipped`（协议不支持等未导入）、`failed`（解析/必填缺失/IO 失败）；总数 = 扫描到的 `.xsh` 文件；报告每文件 status 与 reasons；GUI 展示汇总与明细（表格支持复制文本）；不提供报告导出；来源文件只读打开并验证未修改。
-- 协议 `import.xshell { paths: string[], target_folder_id?: string }`（GUI 仅；在 daemon 单任务中同步处理，重复请求返回 `IMPORT_BUSY`；返回 `{ total, imported, imported_with_warnings, skipped, failed, results: [{ source_path, session_name?, status, reasons: [], warnings: [], unmapped_keys?: [] }] }`；不提供取消与进度事件，GUI 等待期间显示不确定进度遮罩；文件数上限 5000 保证最坏时间可控）。
+- 协议 `import.xshell { paths: string[], target_folder_id?: string }`（GUI 主窗口与 CLI 均可经 `rshell api` 调用；在 daemon 单任务中同步处理，重复请求返回 `IMPORT_BUSY`；返回 `{ total, imported, imported_with_warnings, skipped, failed, results: [{ source_path, session_name?, status, reasons: [], warnings: [], unmapped_keys?: [] }] }`；不提供取消与进度事件，GUI 等待期间显示不确定进度遮罩；文件数上限 5000 保证最坏时间可控）。
 - 测试：真实样本夹具（见上）导入字段断言；加密密码不泄漏（DB/日志/报告不含密文字段值；甚至不含任何密码值）；UTF-16/UTF-8/异常编码；重名/文件夹层级；不支持协议跳过/坏文件失败/必填缺失失败；多种隧道映射；导入后源目录哈希不变；重名自动后缀；导入后 profile 在 GUI 可见/编辑/连接提示重输凭据；导入报告统计准确；大批量（1000 文件）性能可接受且不阻塞 daemon 心跳/其他会话（分块让出/独立阻塞任务）。
 
 ---
@@ -252,7 +252,7 @@ CREATE TABLE trigger_rules (
   - 全局设置 `logging.*`（`settings` 表 JSON）：`enabled`（全局默认开关，默认 `false`）、`directory`（默认 `%LOCALAPPDATA%\RShell\logs\sessions`；可设为任意本地绝对目录，GUI 目录选择；仅展开 `%LOCALAPPDATA%` 前缀，拒绝相对路径、空路径与非法路径）、`filename_template`（默认 `${session}_${date}_${time}.log`）、`mode`（`append` 追加 / `overwrite` 覆盖，默认 `append`）、`timestamp`（`none` / `time` / `datetime`，默认 `none`；前缀格式：time=`[HH:MM:SS] `，datetime=`[YYYY-MM-DD HH:MM:SS] `）、`encoding`（UTF-8 默认 / GBK / GB18030 / UTF-16LE / Big5 / Shift_JIS，与终端编码选择项一致）、`flush_interval_ms`（默认 500）。
   - 会话级覆盖：`SessionProfile.logging: { enabled?: bool|null (`inherit` = 跟随全局), directory?, filename_template?, mode?, timestamp?, encoding? }`（08 文档属性“日志”页签；`null`/未设=继承全局；覆盖字段均可选，空串/非法校验）。有效日志配置 = 全局设置合并 profile 覆盖（字段级覆盖）。
   - **有效开启判定**：仅当 `session.kind` 为用户会话（owner=gui：SSH 用户会话或本地终端）且（profile.logging.enabled 非空 → 该值；否则全局 `logging.enabled`）为 true 时才在会话启动时自动开启日志。Agent 会话（owner=cli，SSH 或本地）**永不记录日志**：即使 profile 配置/全局开启，daemon 在创建 Agent 会话时不创建日志管线；GUI 对 Agent 会话查询/切换日志返回 `PERMISSION_DENIED`/`LOGGING_NOT_SUPPORTED`；OBS-08 明确 Agent 会话不生成日志。
-  - 会话内开关：用户终端标签右键/工具栏/状态栏“开始记录日志/停止记录日志”调用 `logs.session_toggle { session_id, enabled }`（owner GUI 用户会话），仅改变当前会话运行时状态，不修改 profile/全局配置；状态变化事件 `log.status { session_id, active, path?, error?, bytes_written }` → GUI 状态栏显示日志红点/路径 tooltip；停止时 flush 并关闭；重新开始：`overwrite` 模式在同一会话内仅首次打开时截断（记住 `path` 与 `truncated`），再次开始用同一路径以追加方式继续，不重复截断；`append` 模式继续追加（符合重启后继续追加按配置）。
+  - 会话内开关：用户终端标签右键/工具栏/状态栏“开始记录日志/停止记录日志”调用 `logs.session_toggle { session_id, enabled }`（owner GUI 用户会话；CLI 可调用但对自有 Agent 会话仅返回 `LOGGING_NOT_SUPPORTED`，不可访问用户会话），仅改变当前会话运行时状态，不修改 profile/全局配置；状态变化事件 `log.status { session_id, active, path?, error?, bytes_written }` → GUI 状态栏显示日志红点/路径 tooltip；停止时 flush 并关闭；重新开始：`overwrite` 模式在同一会话内仅首次打开时截断（记住 `path` 与 `truncated`），再次开始用同一路径以追加方式继续，不重复截断；`append` 模式继续追加（符合重启后继续追加按配置）。
 - 文件名模板变量（展开于会话首次开启日志时，使用会话当时的上下文）：
   - `${session}`：会话显示名（profile 名或标签标题；未保存快速连接为 host/本地名），Windows 非法字符 `<>:"/\|?*` 与控制字符替换为 `_`，去尾随空格/点，空则 `session`；
   - `${host}`：主机名（本地会话为 `local`），同样清理；`${port}`：端口；`${user}`：用户名清理；
@@ -267,8 +267,8 @@ CREATE TABLE trigger_rules (
   - 写入方式：daemon 每会话 `LogWriter` 异步任务，接收文本块（bounded channel，容量 4 MiB 字节/1024 块，先到为准）；块在写入任务中清洗/加前缀/编码/写入 BufWriter（默认每 500ms 或 64KiB flush）；**绝不阻塞** PTY 读取、ShadowTerminal、输出事件、capture 或其他会话；队列满时丢弃该块并累计丢弃字节数，写一行标记 `[RShell 日志丢弃 N 字节：写入速度不足]\n`（清洗后按日志格式）并 `notify { kind:"log_error", session_id, code:"LOG_OVERFLOW" }`；写入失败（磁盘满/权限/路径变成目录/被删除句柄失效等）：停止该会话日志任务，关闭文件，发 `notify { kind:"log_error", session_id, code:"LOG_WRITE_FAILED", message }` 与 `log.status(active=false, error)`，GUI toast/状态栏警告；会话终端继续正常运行（TOOL-08）；失败不自动重试（用户可手动再次开启，重新解析路径并按最新配置打开文件）。进程退出/会话关闭：flush + 关闭前后顺序；daemon 崩溃可能丢失最多缓冲未 flush 内容（可接受，文档说明）。
   - 日志文件路径打开入口：`logs.session_status { session_id }` 返回 `{ active, path?, error?, bytes_written }`（GUI 状态栏/右键“打开日志文件夹”：Tauri 调用系统文件管理器打开目录，daemon 返回路径由前端校验/仅打开父目录）。
 - 协议：
-  - `logs.session_toggle { session_id, enabled }` → `{ active }`（GUI 仅，owner 用户会话；Agent 拒绝；已结束会话 `SESSION_NOT_FOUND`；开启时若有效配置非法/路径不可创建返回错误 `LOG_OPEN_FAILED` 但会话不中断，也不断开会话）；
-  - `logs.session_status { session_id }` → 状态（GUI 仅）；
+  - `logs.session_toggle { session_id, enabled }` → `{ active }`（GUI 仅 owner 用户会话可实际切换；CLI 经 owner 校验后对自有 Agent 会话返回 `LOGGING_NOT_SUPPORTED`；已结束会话 `SESSION_NOT_FOUND`；开启时若有效配置非法/路径不可创建返回错误 `LOG_OPEN_FAILED` 但会话不中断，也不断开会话）；
+  - `logs.session_status { session_id }` → 状态（GUI 仅 owner 用户会话；CLI 查询自有 Agent 会话返回 `LOGGING_NOT_SUPPORTED`，不可查询用户会话）；
   - 全局/会话级配置走 `config.settings.get/set`（`logging.*` 白名单）与 `config.profile.update`（`logging` 字段校验），保存时 daemon 校验模板变量/编码/模式/目录/时间戳枚举，广播 `config.changed`；日志任务启动时读取并快照当前有效配置，运行中配置变更不影响活动日志任务（GUI 提示重启日志生效），停止后重新开启读取最新配置。 
 - 测试：SSH 用户会话与本地会话日志开启/关闭/会话内切换；全局开关+profile override（inherit/on/off 组合）；Agent 会话（SSH/本地）即使全局开启也不生成日志且 toggle 被拒；日志内容包含所有输出（含中文编码 GBK/UTF-8 会话、彩色输出剥离 ANSI 后文本一致），时间戳前缀每行格式正确；换行清洗与 capture 对照；模板变量展开（`${session}/${host}/${date}/${time}/${datetime}/${session_id}`、子目录、非法字符替换、保留名、未知变量拒绝、目录穿越拒绝）；追加/覆盖/同会话重新开启不重复截断；重启后 append 可继续追加到同文件（新会话用时间模板跨秒唯一；固定名模板 append 继续）；编码输出 UTF-8/GBK/UTF-16LE 回读一致；多会话模板冲突自动 `_2`；写失败（只读/无效路径/磁盘满模拟）→ 不中断会话、通知提示、status error；队列溢出模拟 → 丢弃标记+通知、会话正常；Agent 会话日志不存在；关闭会话/daemon 退出前 flush 内容完整；日志脱敏（无密码/控制序列/二进制 Zmodem 数据）；Zmodem 期间不写日志、结束后恢复。
 
@@ -282,7 +282,7 @@ CREATE TABLE trigger_rules (
 - `zmodem.accept/cancel`（11.5.5）；事件 `zmodem.prompt/progress/finished`（`notify` 不用于 Zmodem）。
 - `logs.session_toggle/session_status`；事件 `log.status`；`notify` kind 仅 `trigger`/`log_error`/`log_warning`（payload 见本章）。
 - `import.xshell`（11.6.2）。
-- 权限：全部仅 GUI 连接；`zmodem.*`、`logs.*` 要求目标为调用 GUI 拥有的用户会话；Agent/非 owner -> 拒绝；观察窗口前端不暴露发送/工具入口，协议层同样由 02 权限矩阵兜底。
+- 权限：`quickcmd.*` / `highlight.*` / `trigger.*` / `import.xshell` 允许 GUI 主窗口与 CLI（经 `rshell api`）管理；`zmodem.*` GUI 需目标为当前连接拥有的用户 SSH 会话，CLI 仅限自有 Agent SSH 会话且校验 `transfer_id`；`logs.*` 仅 GUI 用户会话可实际写日志，CLI 调用自有 Agent 会话返回 `LOGGING_NOT_SUPPORTED`，不可访问用户会话；观察者拒绝；观察窗口前端不暴露发送/工具入口，协议层由 02 权限矩阵兜底。
 
 ---
 

@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.14（2026-12-27，新建/编辑会话配置弹窗改为屏幕宽度 2/3、紧凑多列字段布局、整体高度不超屏幕且主体内部滚动；保留 v1.13 工具栏调整） |
-| 依据 | `docs/REQUIREMENTS.md`（M2：CLI-08 本地部分、AUTH-02..11、TERM-01..08、GUI-01..11、KEY-01..03）；`docs/design/02`、`03`、`04`、`07`、`08`、`10`、`12` |
+| 文档版本 | v1.15（2026-12-27，CLI 能力对等与 `rshell api` 通用能力、`-help`/help 帮助、默认 TTL：Agent/CLI 600s（全局可配）/GUI 0 不限时、skill 详细 CLI 参考；保留 v1.14 弹窗布局调整） |
+| 依据 | `docs/REQUIREMENTS.md`（M2：CLI-08 本地部分、CLI-13/15、AUTH-02..11、TERM-01..08、GUI-01..11、KEY-01..03）；`docs/design/02`、`03`、`04`、`05`、`07`、`08`、`10`、`11`、`12` |
 | 被测版本 | workspace release 构建 + Tauri `custom-protocol` 内嵌前端（独立版，无 Vite）；最终安装包/便携包版本 0.1.0 |
 | 测试环境 | Windows x64（Rust 1.96.0、Node 24.14.0、WebView2）；远程 VM `test-host:22`（root；密码仅测试脚本内存读取 `<test-password-file>`，不打印/不落盘） |
 | 执行方式 | Rust 单元测试 + CLI/原始 Named Pipe JSON-RPC 调用 + WebView2 CDP 自动化（输入/点击/拖拽/截图）+ PowerShell 窗口消息 + SQLite/CredMan 检查 + 代码审查 |
-| 总体结论 | M2 核心功能 **通过**：主窗口布局与持久化（含会话树文件浏览器式层级呈现）（顶部 4 个管理菜单打开可拖动浮动工具窗口、无“最近连接”、底部工具面板不遮挡终端且可滚动）、会话管理器、已连接会话保存到会话树并按名称直连、多标签/独立窗口/标签分离、纯前端多窗格排列（垂直/水平/瓷砖/合并所有排列）、同步输入与批量发送、跨窗口拖拽会话与拖出桌面（含唯一标签自动关闭来源窗口）、非活动页签后台输出淡蓝感叹号徽标、用户会话与认证模态（SSH 非 root 可选配置 `su`/`sudo su` 与 root 密码并自动切换；新建/编辑会话配置弹窗宽度为显示器屏幕 2/3、字段紧凑多列、整体高度不超屏幕且表单主体内部滚动）、本地 PowerShell/cmd 终端（主窗口/新主窗口启动且无恢复会话时自动打开一个默认本地终端空白标签（可直接输入命令或手动执行 ssh）；工具栏“快速连接”旁“增加会话”每次追加独立本地空白标签，工具栏不设“本地终端”按钮（本地终端配置对话框仍可从文件菜单“本地终端…”、欢迎页和会话树进入）；顶部菜单栏提供“新窗口”入口并从工具栏移除；仅 SSH 支持可选“登录后预设命令”，在登录完成/root 切换成功后逐行执行一次）、主题与中英切换、托盘/退出归属、密钥/known_hosts/凭据管理、终端搜索/编码/外观配置均已实现并完成自动化或接口级验证；环境不可用项（WSL 发行版、系统级 IME/真实桌面剪贴板/多显示器/高 DPI）及网络代理/跳板/证书/agent 的 GUI 端到端复测列入第 8 节残余项；性能基准属 M4 |
+| 总体结论 | M2 核心功能 **通过**：主窗口布局与持久化（含会话树文件浏览器式层级呈现）（顶部 4 个管理菜单打开可拖动浮动工具窗口、无“最近连接”、底部工具面板不遮挡终端且可滚动）、会话管理器、已连接会话保存到会话树并按名称直连、多标签/独立窗口/标签分离、纯前端多窗格排列（垂直/水平/瓷砖/合并所有排列）、同步输入与批量发送、跨窗口拖拽会话与拖出桌面（含唯一标签自动关闭来源窗口）、非活动页签后台输出淡蓝感叹号徽标、用户会话与认证模态（SSH 非 root 可选配置 `su`/`sudo su` 与 root 密码并自动切换；新建/编辑会话配置弹窗宽度为显示器屏幕 2/3、字段紧凑多列、整体高度不超屏幕且表单主体内部滚动）、本地 PowerShell/cmd 终端（主窗口/新主窗口启动且无恢复会话时自动打开一个默认本地终端空白标签（可直接输入命令或手动执行 ssh）；工具栏“快速连接”旁“增加会话”每次追加独立本地空白标签，工具栏不设“本地终端”按钮（本地终端配置对话框仍可从文件菜单“本地终端…”、欢迎页和会话树进入）；顶部菜单栏提供“新窗口”入口并从工具栏移除；仅 SSH 支持可选“登录后预设命令”，在登录完成/root 切换成功后逐行执行一次）、主题与中英切换、托盘/退出归属、密钥/known_hosts/凭据管理、终端搜索/编码/外观配置均已实现并完成自动化或接口级验证；v1.15 新增 CLI 能力对等（`rshell api` 调用配置/凭据/known_hosts/密钥/规则/锁定/导入/自有 Agent SFTP 等）、`rshell -help`/`help <command>`、默认 TTL 调整为 Agent/CLI 600s（`daemon.default_ttl_seconds` 可配）/GUI 创建 0 不限时、项目 skill 详细 CLI 参考文档并已通过 CLI/API 回归；环境不可用项（WSL 发行版、系统级 IME/真实桌面剪贴板/多显示器/高 DPI）及网络代理/跳板/证书/agent 的 GUI 端到端复测列入第 8 节残余项；性能基准属 M4 |
 
 ---
 
@@ -16,6 +16,8 @@
 | 需求 | 覆盖用例 | 验证方式 |
 | --- | --- | --- |
 | CLI-08（本地会话） | M2-API-04、M2-E2E-16..19 | `local.shells`、本地 PowerShell/cmd 创建交互、ConPTY DSR 响应、退出状态 |
+| CLI-13（空闲 TTL 默认/GUI 默认） | M2-API-12、M2-UNIT-01/02/06 | CLI/Agent 不传 TTL 默认 600s（读取 `daemon.default_ttl_seconds`）、全局覆盖 900s 生效、显式 `ttl_seconds:0` 不限时；GUI 创建默认 0 代码路径与安装版回归 |
+| CLI-15（CLI≥GUI 与帮助/skill） | M2-API-12、M2-UNIT-06 | 通用 `rshell api` 调用配置/凭据/known_hosts/密钥/规则/锁定/导入、自有 Agent SFTP、权限与日志边界；`-help`/`help <cmd>`/`<cmd> -help`；skill `SKILL.md` 与 `references/cli-reference.md` |
 | AUTH-02（密码/键盘交互 GUI 表单） | M2-E2E-08..10 | SSH 密码登录、`auth.prompt` 动态表单、多提示/多轮分支（代码+后端 M0 用例） |
 | AUTH-03（公钥/PPK） | M2-API-05、M2-E2E-09 | keys.* 导入生成导出接口；GUI 密钥库/认证页字段与选择；后端 M0 密钥矩阵 |
 | AUTH-04（agent） | M2-E2E-09、M2-API-09 | GUI 认证方式 agent + profile `useAgent`；`\\.\pipe\openssh-ssh-agent` 握手（代码路径） |
@@ -76,11 +78,12 @@
 
 | 编号 | 测试/组 | 验证点 | 结果 |
 | --- | --- | --- | --- |
-| M2-UNIT-01 | `rshell-types` 5 项 | `SessionCreateParams` 默认尺寸/TTL/编码、错误信封序列化、ShellKind 往返、ExitReason/RunStatus 字符串、`RootSwitchConfig` Debug 脱敏与序列化 | PASS |
-| M2-UNIT-02 | `rshell-config` 4 项 | profile JSON 规范化/默认值、SQLite 迁移与 CRUD 基础、settings 合并/校验、default 文件夹迁移保护 | PASS |
+| M2-UNIT-01 | `rshell-types` 5 项 | `SessionCreateParams` 默认尺寸/TTL（v1.15 默认 600s）/编码、错误信封序列化、ShellKind 往返、ExitReason/RunStatus 字符串、`RootSwitchConfig` Debug 脱敏与序列化 | PASS |
+| M2-UNIT-02 | `rshell-config` 4 项 | profile JSON 规范化/默认值、SQLite 迁移与 CRUD 基础、settings 合并/校验、default_ttl_seconds 默认 600/合法覆盖/非法回退 600、default 文件夹迁移保护 | PASS |
 | M2-UNIT-03 | `rshell-core` 23 项 | 请求参数校验、profile/会话处理、权限辅助、触发缓冲 UTF-8 边界、观察窗口协调状态机、root 切换配置/提示检测/失败检测、登录后预设命令配置校验（空行/trim/条数/长度/非法字符）与状态解析/发送载荷 | PASS |
 | M2-UNIT-04 | `rshell-proto` 4 项 | IPC 帧编解码、token 常量时间比较、请求/事件结构序列化 | PASS |
 | M2-UNIT-05 | `rshell-terminal` 14 项 | OSC/ANSI 解析、影子终端光标/alt screen/滚动、DSR/CPR 自动回复、本地 cmd 行缓冲与 DSR 透传、快照 ANSI | PASS |
+| M2-UNIT-06 | `rshell-cli` 4 项 | `-help` 归一化（`--` 后保留）、`help <subcommand>`/`api -help` 走 DisplayHelp、`api` 参数来源（内联对象/默认 `{}`/非对象拒绝）与 TTL 校验（缺省 None/60s 有效/0 与 604801s 拒绝） | PASS（v1.15 新增，总计 54 项：types 5/config 4/core 23/proto 4/terminal 14/cli 4） |
 
 ---
 
@@ -96,10 +99,11 @@
 | M2-API-06 | `knownhosts.list`；`knownhosts.import`（OpenSSH 明文/通配符/`[host]:port`/hashed）；重复导入；`knownhosts.export`；`knownhosts.delete` | 导入保存公钥裸 base64（修复了带 key_type 前缀导致重复/不可用的问题）；重复条目 skipped 计数；导出为合法 known_hosts；删除即时影响新连接 | PASS（`export=2`、再次 `import imported=0 skipped=2 errors=0`、`count=2`；公钥无前缀校验通过） |
 | M2-API-07 | `creds.set`（`profile/<id>/password` 等）→ `creds.list`/`creds.delete`；检查 `config.db` 中 profile 仅存引用键名；检查进程命令行与日志 | CredMan 保存成功；SQLite 无明文秘密；删除后引用保留则由 UI 清除；命令行/日志无密码 | PASS（CredMan 读写删接口实测；profile 副本不复制凭据引用；日志脱敏代码检查；GUI 自动登录/缺失提示见 M2-E2E-41） |
 | M2-API-08 | `config.profile.create` 传入 `advanced.proxy`/`jumpHops`/`useAgent`/`certPath`/`hostKeyPolicy`；`session.create`（gui）解析生成 `SshCreateParams` | 校验跳板≤8；代理类型 HTTP/SOCKS4/5；每跳独立凭据引用；profile 的 hostkey 策略默认 GuiConfirm；解析失败返回明确错误 | PASS（代码路径核对 + 参数校验；GUI 端到端网络代理/跳板见残余项） |
-| M2-API-09 | 权限矩阵：用 observer 连接调用 `config.*`/`keys.*`/`session.create(gui)`；用 CLI 调用 `keys.*`/`config.settings.set`；GUI 调用另一个连接的会话 `session.input` | 角色不匹配返回 `PERMISSION_DENIED`；observer 只能 `observer.subscribe/unsubscribe`、`ui.*` 窗口事件；CLI 不能写配置/密钥 | PASS（`ConfigOps::dispatch` 与 `KeysOps` 入口校验连接角色；经 observer/CDP 回归） |
+| M2-API-09 | 权限矩阵（v1.15 起）：observer 调用 config/keys/m3/session.create 拒绝；CLI 调用 `config.tree.get`/`keys.list`/`quickcmd.list`/`lock.status` 允许；CLI 调 `ui.window_opened` 拒绝；CLI 对自有 Agent 会话调 `logs.*`、对本地会话调 `sftp.open` 按边界处理；GUI 调用另一个连接的会话 `session.input` 拒绝；CLI 访问 GUI 用户会话不可见 | observer → `PERMISSION_DENIED`；CLI 管理类操作成功；`ui.*`/窗口/观察协议 CLI → `PERMISSION_DENIED`；CLI Agent 日志 → `LOGGING_NOT_SUPPORTED`；本地会话 SFTP → `SFTP_NOT_AVAILABLE`；跨 owner 用户会话 → CLI `SESSION_NOT_FOUND`/GUI `PERMISSION_DENIED` | PASS（2026-12-27 v1.15 隔离 debug daemon CLI 实测：`config.tree.get`/`keys.list`/`quickcmd.list`/`lock.status`/`local.shells`/`knownhosts.list`/`themes.list` 成功；`sftp.transfer.list` 缺 sessionId 返回 `INVALID_ARGUMENT`；`sftp.open` 本地 Agent 会话返回 `SFTP_NOT_AVAILABLE`；`logs.session_status/toggle` Agent 会话返回 `LOGGING_NOT_SUPPORTED`；`ui.window_opened` 返回 `PERMISSION_DENIED`；observer/跨 GUI 会话隔离由代码路径与既有回归覆盖） |
 | M2-API-10 | root 切换配置校验与凭据生命周期：`config.profile.create/update` 保存 `auth.rootSwitchMethod` + `rootPasswordCredentialRef`；用户名 root 或本地类型强制忽略字段；非法 method/非本 profile ref 拒绝；更新移除方式或删除 profile 清理 root 凭据；`config.profile.duplicate` 保留方式、移除 root ref | 合法配置持久化且 `config.tree.get` 回读仅引用不存明文；root 用户/本地类型不写字段；`rootPasswordCredentialRef` 必须匹配 `profile/<id>/`；副本不带 root ref；清理旧 ref 对应 secret | PASS（2026-12-27 实测 profile aliyun 保存后回读 `rootSwitchMethod="sudo su"` 与 `rootPasswordCredentialRef=profile/<id>/root-password`，CredMan 中存在；副本 `aliyun 副本` auth 仅保留 `rootSwitchMethod` 无 ref，测试后已删副本；非法引用/用户名 root/local 清理分支代码核对） |
 
 | M2-API-11 | 登录后预设命令配置（`config.profile.create/update` 的 `connection.loginCommands`）：保存含空行/首尾空格的多行命令、非法非数组/非字符串/内嵌换行/NUL/超过 64 条/单条超过 4096 字符、username=root 与 local 类型、编辑清空后删除字段；`session.create` 按 profile 解析为 `SshCreateParams.login_commands` | 合法值逐行 trim、去空行并持久化；空数组/未配置不出现或为空；非法输入返回 `INVALID_ARGUMENT`；username=root 与 local 类型不保存字段；仅 SSH 连接携带 `login_commands` 并由会话状态机执行 | PASS（2026-12-27 CDP/IPC 实测 aliyun profile 填入 4 行含空行命令，保存后 `config.tree.get` 为 3 条规范化数组；无 root 临时 profile 保存 2 条并连接成功；非法输入与规范化由 `config_ops::tests::login_commands_trim_and_skip_blank`、`login_commands_reject_invalid_values` 覆盖） |
+| M2-API-12 | CLI 能力对等、帮助与默认 TTL（CLI-13/CLI-15，v1.15）：隔离 `LOCALAPPDATA` 启动 debug daemon，经 `rshell api` 调用管理与工具操作、`rshell -help`/`help api`/`api -help`/`new -help`、配置 `daemon.default_ttl_seconds=900` 后 `rshell new --local`、`session.create` profile_id 与显式 `ttl_seconds:0`、`rshell api` 未知操作（不加 `--json`）；核对 skill 目录含 `SKILL.md` 与 `references/cli-reference.md` | 管理与工具操作经 CLI 成功且响应不含秘密；帮助命令 stdout 输出总览/子命令/API 示例并退出 0；Agent/CLI 默认 TTL=600、全局配置 900 生效、显式 0 不限时；`api` 成功与执行期错误 stdout 均为单个 JSON（错误退出 255）；无权限操作返回明确错误码；skill 详细记录 CLI 命令/API 目录/权限/示例 | PASS（2026-12-27 v1.15 隔离实测：`rshell -help` 列出全部命令与 `api` 并退出 0，`rshell help api`、`rshell api -help`、`rshell new -help` 正常；`config.tree.get`、`keys.generate/rename/delete`（Ed25519）、`quickcmd.group/command.create/delete`、`knownhosts.list`、`config.themes.list`、`config.keymap.get`、`config.settings.get/set`、`local.shells`、`lock.status` 成功；`daemon.default_ttl_seconds=900` 后 `new --local --name ttlcli` 返回 `ttl_seconds:900` 且 status 剩余 900；新库默认 600；local profile 创建/复制/删除成功，`session.create {profile_id,...}` 返回 TTL 600、`ttl_seconds:0` 返回 0；`api nope.op` 不加 `--json` 仍向 stdout 输出错误 JSON 并退出 255；`logs.*` Agent 返回 `LOGGING_NOT_SUPPORTED`、`sftp.open` 本地会话返回 `SFTP_NOT_AVAILABLE`、`ui.window_opened` 返回 `PERMISSION_DENIED`） |
 
 ---
 
@@ -214,11 +218,13 @@
 | 需求 | 正常分支 | 边界分支 | 错误/取消分支 | 权限/状态分支 | 用例 |
 | --- | --- | --- | --- | --- | --- |
 | CLI-08 本地 | PowerShell/cmd 启动交互、退出 | WSL 无发行版；起始目录为空/自定义 | `LOCAL_SHELL_UNAVAILABLE`、目录不存在、本地进程启动失败 | Agent 本地会话无 GUI 控制/日志；用户本地会话归属连接 | M2-E2E-16..19、M2-API-04 |
+| CLI-13 | Agent/CLI 默认 TTL 600s（全局可配）；GUI 默认 0 不限时；显式 `--ttl 60s..7d` / API 0 | 全局 `daemon.default_ttl_seconds=900`；显式 `ttl_seconds=0`；非法配置回退 600 | `--ttl 0`/越界 `INVALID_ARGUMENT`；session.set_ttl 非法值拒绝 | 等待 run/wait 暂停、观察/列表不续期；GUI 默认 0 不继承 Agent 全局默认 | M2-API-12、M2-UNIT-01/02/06 |
+| CLI-15 | `rshell api` 调用 config/creds/knownhosts/keys/quickcmd/highlight/trigger/lock/import、自有 Agent SFTP/zmodem；`-help`/help 子命令 | 各管理 op 成功回读；API 参数三种来源；stdout 始终 JSON；skill 参考文档 | 参数非对象/缺失 `INVALID_ARGUMENT`；observer/GUI 用户会话越权 `PERMISSION_DENIED`/`SESSION_NOT_FOUND`；Agent logs `LOGGING_NOT_SUPPORTED`；`ui.*` CLI 拒绝 | SFTP 仅自有 Agent SSH 会话且按 sessionId owner 校验；凭据管理显式且响应脱敏；会话操作 owner 隔离 | M2-API-09/12、M2-UNIT-06 |
 | AUTH-02 | 密码登录、多提示 kbd 表单 | 空密码/OTP 多轮/取消 | 密码错误 `AUTH_FAILED`、超时 `AUTH_TIMEOUT` | 观察连接不得触发认证；仅 owner GUI | M2-E2E-08..10 |
 | AUTH-03 | 公钥/PPK 导入认证 | 带口令/无口令、口令为空 | 口令错误/格式不支持/密钥不存在 | 私钥不经 IPC；profile 仅 key_id | M2-API-05、M2-E2E-39 |
 | AUTH-04/05/06/07 | agent/cert/跳板/代理连接 | 跳板≤8、多轮每跳认证、SOCKS5 认证 | 握手失败/代理失败/跳板失败返回对应错误 | 凭据引用按 hop/profile 隔离 | M2-API-08、M2-E2E-11 |
 | AUTH-08 | known_hosts 匹配静默通过 | 未知主机、通配符/`[host]:port`/hashed/解析失败 | 密钥变化 `HOST_KEY_CHANGED`、撤销 `HOST_KEY_REVOKED`；拒绝不写入 | 默认 GUI 弹窗；STRICT/ACCEPT_NEW CLI 策略 | M2-E2E-07/12、M2-API-06 |
-| AUTH-09 | 保存/读取/删除 CredMan | 删除后重新提示；profile 复制不带凭据 | 凭据缺失 `credential_missing`；超长 `CREDENTIAL_TOO_LARGE` | SQLite/日志/命令行无明文；observer/CLI 不可写 | M2-API-07、M2-E2E-10/41 |
+| AUTH-09 | 保存/读取/删除 CredMan | 删除后重新提示；profile 复制不带凭据 | 凭据缺失 `credential_missing`；超长 `CREDENTIAL_TOO_LARGE` | SQLite/日志/命令行无明文；observer 不可写；CLI 可经 `rshell api creds.*` 显式管理凭据库，但 CLI 临时/Agent 会话不自动写凭据 | M2-API-07、M2-API-12、M2-E2E-10/41 |
 | AUTH-10 | 非 root SSH 显示并保存 `su`/`sudo su` 与 root 密码；连接后自动发送、识别密码提示与 root 提示并完成切换；留空 root 密码时允许手输 | 用户名 root/本地类型隐藏两字段并清理；未选方式不切换；切换期间 `run` 返回 `SESSION_BUSY`；超时/失败单次提示不自动重试 | 密码错误/提示超时/未出现 root 提示输出失败通知；非法 method、非本 profile 凭据引用拒绝；CredMan 缺失/超长报错；清空方式或删除 profile 清理 root 凭据 | 密码仅 CredMan 与 IPC/会话内存（`Zeroizing` + 自动发送后清零），不回显/不广播/不写日志/不进 `run` 捕获，`RootSwitchConfig` Debug 脱敏；副本不复制 root ref | M2-API-10、M2-E2E-54、M2-UNIT-01/03 |
 | AUTH-11 | 仅 SSH 保存并执行登录后预设命令；有 root 切换时在切换成功后执行，未配置切换时到初始提示后执行；逐行 trim、去空行、单次 Write 追加回车 | 空行跳过；1..64 条且每条 ≤4096 字符；username=root/本地类型不保存；编辑清空删除字段；空数组不发送；root 切换失败/超时跳过并提示；命令仅执行一次后清空 | 非法非数组/非字符串/内嵌换行/NUL/超限返回 `INVALID_ARGUMENT`；未出现初始提示/命令发送超时显示错误；配置保存失败不生效 | 命令文本非密码，明文配置可接受但不得写入日志捕获/回显之外；仅 SSH 用户会话执行，本地/Agent/观察会话不执行；命令执行期间 `run` 返回 `SESSION_BUSY`、TTL 暂停并纳入 deadline | M2-API-11、M2-E2E-55、M2-UNIT-03 |
 | TERM-01 | ANSI/颜色/CJK/alt screen | 长行、组合字符、滚动 | 渲染错误不崩溃（错误边界） | 观察窗口只读渲染同引擎 | M2-E2E-20 |
@@ -240,9 +246,9 @@
 | GUI-09 | 垂直/水平/瓷砖排列；分屏标题条随窗格排列（序号/状态/标题/关闭/右键菜单）；隐藏/恢复共享标签栏；合并所有排列；点击窗格/标题条切换；标签关闭自适应 | 3/4 标签垂直等宽、5 标签瓷砖上 2 下 3；同名 Local 标签通过标题条序号区分；仅 1 标签排列提示保持单视图；关闭到 1 标签自动回单视图；最后关闭回空态 | 至少两标签才分屏提示；非分屏执行合并提示当前已是单视图；关闭确认取消保留标签 | 全部会话保留；合并只切视图不关闭会话；各窗格独立输入/输出与 resize | M2-E2E-49、M2-E2E-50 |
 | GUI-10 | 长按 400ms 拖动页签；默认箭头光标、幽灵与落点提示；同窗中心重排/左/右垂直分屏/上/下水平分屏/居中合并；跨窗口中心合并与四边预分屏迁移；拖出桌面新建窗口；分屏标题条同样可拖；拖拽中目标窗口高亮提示 | 页签唯一来源迁移/拖出后来源窗口自动关闭；拖到自身/无效区域取消恢复；移动≤6px 保持长按可取消；跨窗口拖拽中目标窗口关闭/迁移失败回滚原标签并提示；非活跃/断开标签拖拽拒绝 | 目标窗口已关闭、会话不存在或已断开、权限不匹配（`PERMISSION_DENIED`）、迁移失败保留原会话/原窗口 | 仅 owner GUI 已连接用户会话可拖拽；跨窗口仅目标窗口已登记且匹配窗口 ID；不迁移 Agent/观察会话；标题保持、会话不中断 | M2-E2E-51 |
 | GUI-11 | 非活跃页签后台输出显示淡蓝 `!`；连续输出合并单个徽标；切换到该页签/点击页签清除；切走后再次后台输出重新显示；分屏共享标签栏与窗格标题条一致；关闭/断开清理 | 当前活跃页签不显示；当前焦点在页签上不显示；快速连续输出不叠加；从分屏/单视图切换后徽标状态保持语义正确；关闭/断开不残留 | 非活跃后台输出无输出时不显示；输出被清屏/滚动不影响已有徽标；终端挂断/重连不错误显示 | 仅本窗口页签状态，不广播、不持久化；重启/重开窗口重新计算 | M2-E2E-52 |
-| KEY-01 | 生成各算法密钥、导入、导出公钥、改名/改口令、删除 | 口令长度/空口令；无口令密钥改口令；同名密钥 | 格式不支持/解析失败/口令错误/口令缺失、密钥不存在 | 私钥永不经 IPC/UI；仅 GUI 可管理；文件 ACL 限制 | M2-API-05、M2-E2E-39 |
-| KEY-02 | known_hosts 列表/导入/导出/删除；新连接立即生效 | 重复条目跳过；hashed/通配符/端口格式；大文件 | 解析失败行计数、文件过大、导出写入失败 | 仅 GUI 可管理；删除后触发未知确认；`@revoked` 拒绝 | M2-API-06、M2-E2E-40 |
-| KEY-03 | CredMan 设置/更新/清除；profile 引用绑定；自动登录 | 缺失凭据重新提示；复制 profile 不带引用；删除 profile/密钥清理 | CredMan 不可用/超长；旧 ref 引用的密钥不存在 `KEY_NOT_FOUND` | 仅 GUI 可写凭据；CLI 临时会话不写；明文不入 SQLite/日志 | M2-API-07、M2-E2E-10/41 |
+| KEY-01 | 生成各算法密钥、导入、导出公钥、改名/改口令、删除 | 口令长度/空口令；无口令密钥改口令；同名密钥 | 格式不支持/解析失败/口令错误/口令缺失、密钥不存在 | 私钥永不经 IPC/UI；GUI 主窗口与 CLI（api）均可管理，观察者拒绝；文件 ACL 限制 | M2-API-05、M2-API-12、M2-E2E-39 |
+| KEY-02 | known_hosts 列表/导入/导出/删除；新连接立即生效 | 重复条目跳过；hashed/通配符/端口格式；大文件 | 解析失败行计数、文件过大、导出写入失败 | GUI 主窗口与 CLI（api）均可管理，观察者拒绝；删除后触发未知确认；`@revoked` 拒绝 | M2-API-06、M2-API-12、M2-E2E-40 |
+| KEY-03 | CredMan 设置/更新/清除；profile 引用绑定；自动登录 | 缺失凭据重新提示；复制 profile 不带引用；删除 profile/密钥清理 | CredMan 不可用/超长；旧 ref 引用的密钥不存在 `KEY_NOT_FOUND` | GUI 与 CLI（api 显式操作）可管理凭据库；CLI 临时/Agent 会话不自动写；明文不入 SQLite/日志 | M2-API-07、M2-API-12、M2-E2E-10/41 |
 
 ---
 
@@ -263,6 +269,7 @@
 13. **登录后预设命令分支**：2026-12-27 v1.11 staged release 实测 root 切换后与无 root 两分支、配置持久化/清理与本地隐藏均通过；失败/超时跳过提示与 `SESSION_BUSY` 由代码路径核对，未在真实远端逐一构造失败场景。
 14. **v1.13 移除工具栏“本地终端”按钮**：2026-12-27 staged/最终安装版实测工具栏无“本地终端”，文件菜单“本地终端…”、欢迎页与会话树入口保留，详见 M4 执行记录。
 15. **配置弹窗多分辨率复核**：2026-12-27 v1.14 staged release 在 2246×1264 屏幕（视口 2246×1202）实测编辑/新建 SSH 弹窗宽 1497px（精确为屏幕宽度 2/3，而非主窗口宽度）、正常内容高 908.65px、footer 首屏可见，root 用户名隐藏 root 字段并使登录命令跨 4 列，本地类型仅两行 3 列高 246.27px；添加 8 个跳板机后容器触顶 max-height 1105.61px、表单主体可滚动（clientHeight 1004 / scrollHeight 1126）且 footer 固定可见。最大高度按 `calc(100vh - 8vh)` 始终不超视口/屏幕，其他分辨率下 4 列回退 2 列（`@media (max-width:1100px)`）及实际 1080p/多显示器人工复核列入残余。
+16. **v1.15 CLI 对等与 TTL 边界**：隔离 debug daemon 已实测 `rshell api` 管理操作、默认 TTL 600/配置 900 覆盖/显式 0、帮助命令、本地 profile 会话创建与日志/SFTP/ui 权限拒绝；真实 SSH Agent 会话上的 CLI SFTP/Zmodem 端到端、观察者连接直接调用管理 API 拒绝、GUI 创建用户会话默认 `ttl_seconds=0` 的运行时直读（当前由 `if is_gui { 0 }` 分支+安装版创建用户会话正常回归证明）列入残余/安装版说明。
 
 ---
 
@@ -280,3 +287,5 @@
 - 2026-12-27 v1.12 回归：主窗口/新主窗口无恢复会话时自动打开一个默认本地终端空白标签（可直接执行命令或手动 ssh）；工具栏“快速连接”旁新增“增加会话”按钮，每次追加独立本地空白标签；顶部菜单栏新增“新窗口”入口并从工具栏移除。同步更新 M2-E2E-01/04/05/33/37/42/53、GUI-01/GUI-05 与残余项，staged release CDP 实测启动 Local 标签、增加会话、顶部新窗口与重复无参启动单实例复用通过；`cargo test --workspace` 50 passed、`cargo fmt --all -- --check`、`npx tsc --noEmit`、`node scripts/check-traceability.mjs`（84/84 需求、84/84 矩阵、23 文档、120 链接）通过；最终安装版复测见 M4 执行记录。
 - 2026-12-27 v1.13 回归：按用户要求删除工具栏“本地终端”按钮，保留文件菜单“本地终端…”、欢迎页、会话管理窗口及会话树本地终端入口；启动默认 Local 标签、工具栏“增加会话”与顶部菜单“新窗口”保持不变。同步更新需求 v1.13（GUI-01/GUI-05 与变更记录）、设计 08、M2 v1.13 与 M4 v1.18。最终安装版 CDP 9234 实测：工具栏 `快速连接/增加会话/工具面板/同步输入/同步目标 (0)/批量发送/会话排列/搜索 (Ctrl+Shift+F)/保存为会话/记录日志` 无“本地终端”；文件菜单含“本地终端…”且点击打开“本地终端”配置对话框；启动 `tabs=["Local"]` 并执行 `echo INSTALL_V113_STARTUP`；点击“增加会话”得 `tabs=["Local","Local"]` 并执行 `echo INSTALL_V113_ADD`；安装版三二进制哈希与阶段目录一致，静默卸载/重装均返回 0 且用户数据保留。门禁：`cargo fmt --all -- --check` 通过；`cargo test --workspace` 50 passed；`npx tsc --noEmit` 通过；`node scripts/check-traceability.mjs` 通过（84/84 需求、84/84 矩阵、23 文档、120 链接）；`scripts/build-release.ps1 -Version 0.1.0` 成功。最终产物大小/哈希见 M4-PKG-02 与执行记录。
 - 2026-12-27 v1.14 回归：按用户要求将新建/编辑会话配置弹窗宽度改为显示器屏幕宽度 2/3（`Math.round(window.screen.width * 2 / 3)`，明确不按主窗口宽度）、`top: 4vh`、容器 `max-height: calc(100vh - 8vh)`、头部/footer 固定且表单主体内部滚动；字段重排为基础/本地 3 列，SSH 连接 4 列 2 行，认证 4 列（methods 跨 2 列+keyId+certPath；password/savePassword/passphrase/savePassphrase；root 方式/root 密码+登录命令跨 2 列，用户名 root 时命令跨 4 列），终端/高级 3 列，窄屏（≤1100px）连接/认证网格回退 2 列。同步更新需求 v1.14（AUTH-10 与变更记录）、设计 08、M2 v1.14（新增 M2-E2E-56）。staged release v1.14 CDP 实测屏幕 2246×1264：编辑与新建 SSH 弹窗宽 1497px（2/3 屏幕）、高 908.65px、top 48.07px、footerBottom 944.72px；用户名 root 隐藏 root 字段且登录命令跨 4 列宽 1457px；本地类型高 246.27px 仅两行 3 列；8 跳板机时容器 max-height 1105.61px、body 1004/1126px 滚动且 footerBottom 1141.68px < 1202px。门禁：`npx tsc --noEmit` 通过；`node scripts/check-traceability.mjs` 通过（84/84 需求、84/84 矩阵、23 文档、120 链接）；最终安装版复测与哈希见 M4 执行记录。
+
+- 2026-12-27 v1.15 回归：新增 CLI-15（CLI 能力 ≥ GUI，通用 `rshell api <op>` 入口与 `-help`/`help <command>` 帮助）；Agent/CLI 会话默认 TTL 调整为 600s（`daemon.default_ttl_seconds` 全局可配、`--ttl`/session API 覆盖），GUI 创建的用户会话默认 0 不限时；配置/keys/known_hosts/快速命令规则/锁定/导入等管理操作向 CLI 开放，SFTP/Zmodem 仅限 CLI 自有 Agent SSH 会话（按 `sessionId`/`transfer_id` 校验 owner），`logs.*` 对 Agent 会话返回 `LOGGING_NOT_SUPPORTED`；项目 skill 增补完整 `references/cli-reference.md` 并由安装器递归安装。隔离 debug daemon 实测：帮助命令、`rshell api` 管理操作/参数来源/错误 JSON、TTL 默认 600/覆盖 900/显式 0、profile 会话创建、本地会话日志/SFTP/ui 权限拒绝通过。门禁：`cargo fmt --all -- --check`、`cargo test --workspace` 54 passed（types 5/config 4/core 23/proto 4/terminal 14/cli 4）、`npx tsc --noEmit`、`node scripts/check-traceability.mjs`（需求 85/85、矩阵 85/85、24 文档、120 链接）通过；最终构建/安装版与 skill 安装回归见 M4 执行记录。

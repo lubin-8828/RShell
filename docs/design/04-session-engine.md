@@ -33,7 +33,7 @@ pub struct SessionMeta {
     pub size: TermSize,                  // cols/rows（1..=1000 校验）
     pub created_at: SystemTime,
     pub last_activity: SystemTime,
-    pub ttl: Duration,                   // 空闲 TTL，默认 3600s
+    pub ttl: Duration,                   // 空闲 TTL，默认 600s（CLI/Agent）；GUI 默认 0（不限时）
     pub busy: bool,                      // 有 run 正在执行
     pub current_run: Option<RunId>,
     pub exit_reason: Option<ExitReason>, // 仅 Disconnecting 阶段存在
@@ -223,12 +223,12 @@ enum CommandState {
 
 ## 4.7 空闲 TTL 与自动关闭（SRV-01、OBS-08）
 
-- **定义**：`idle_timeout`（TTL）= 会话“无操作”达到该时长后由 daemon 自动销毁并释放全部资源；默认 **3600s**。每个会话创建时可来自：CLI `--ttl`（Agent 会话，秒/带单位，范围 60s–7d；显式值覆盖配置）或 profile/全局配置（用户会话与未指定 TTL 的 Agent 会话）；CLI `session.set_ttl` 可修改 Agent 会话 TTL（空闲超时，不是绝对寿命；保持原 `last_activity` 计算 `expires_at = last_activity + ttl`，若新 ttl 已过期则立即进入关闭流程）。
+- **定义**：`idle_timeout`（TTL）= 会话“无操作”达到该时长后由 daemon 自动销毁并释放全部资源；**Agent/CLI 会话默认 600s（10 分钟）**，GUI 创建的用户会话默认 **0（不限时）**。每个会话创建时可来自：CLI `--ttl`（Agent 会话，秒/带单位，范围 60s–7d；显式值覆盖配置）、`session.create` 显式 `ttl_seconds`（0 表示不限时），或 daemon 全局配置 `daemon.default_ttl_seconds`（默认 600s，合法值 60–604800s，仅用于未显式指定 TTL 的 Agent/CLI 会话；无效值回退 600s）；CLI `session.set_ttl` 可修改 Agent 会话 TTL（空闲超时，不是绝对寿命；保持原 `last_activity` 计算 `expires_at = last_activity + ttl`，若新 ttl 已过期则立即进入关闭流程）。
 - **活动定义**（`last_activity` 刷新条件）：接受终端输入（`session.input`/`signal`/GUI 键入/键输入）、PTY 产生输出字节、run 开始/结束、resize（`session.resize`/GUI 窗口调整），以及 CLI 对 Agent 会话的交互类操作（`run`、`send`、`signal`、`resize`、`capture`，含 `wait.run` 的完成查询，CLI-13）。**不刷新**：`session.list`、`session.status`、`shell.query`、订阅建立/续流（读取快照）、观察窗口开关/聚焦/滚动/复制、GUI 只读查看、`ui.show_session`。理由：观察者轮询与只读查看不能阻止 TTL 到期，否则 Agent 遗留会话会被 GUI 观察页无限续命（OBS-05 明确关窗不改变 TTL）。
-- **等待中的 CLI 操作与执行中的命令**：会话正在执行 run（`ShellTracker` 为 `Running`）或存在未完成的 CLI `run.exec`/`wait.run`/`wait.pattern`/`wait.idle`/`wait.exit` 等待者时，**TTL 暂停**（CLI-13：正在等待的 run/wait 不计为空闲；长构建/交互程序运行中不因无输出被误杀）。run 结束（标记到达/命令完成）或最后一个 CLI 等待结束/取消时，以当前时间作为新的 `last_activity` 重新计时（即使期间无输出）。若 run 因超时返回而命令仍在执行，仍视为 Running，TTL 暂停；命令结束后才恢复计时。`wait.exit` 在会话关闭前一直保持暂停，因此不会出现“等待中的会话被 TTL 关闭”的歧义。这样不会出现“Agent 启动长任务 1 小时后会话被误杀”。
+- **等待中的 CLI 操作与执行中的命令**：会话正在执行 run（`ShellTracker` 为 `Running`）或存在未完成的 CLI `run.exec`/`wait.run`/`wait.pattern`/`wait.idle`/`wait.exit` 等待者时，**TTL 暂停**（CLI-13：正在等待的 run/wait 不计为空闲；长构建/交互程序运行中不因无输出被误杀）。run 结束（标记到达/命令完成）或最后一个 CLI 等待结束/取消时，以当前时间作为新的 `last_activity` 重新计时（即使期间无输出）。若 run 因超时返回而命令仍在执行，仍视为 Running，TTL 暂停；命令结束后才恢复计时。`wait.exit` 在会话关闭前一直保持暂停，因此不会出现“等待中的会话被 TTL 关闭”的歧义。这样不会出现“Agent 启动长任务后等待期间会话因 TTL 被误杀”。
 - **检查实现**：SessionActor 内 `sleep_until(expires_at)` 的可取消定时器（TTL 变化时重置）；到期且 Ready、且距 last_activity ≥ ttl → 以 `idle_timeout` 进入 Disconnecting 强制销毁（不等待 2s 优雅退出，直接关闭 channel/连接/进程）。
 - **通知与清理**：订阅者先收到最终 `session.closed { reason: "idle_timeout" }`（02 第 2.5.2 节可靠控制队列），随后观察窗口立即移除对应页签并清空该页签本地终端缓冲（OBS-08）；daemon 删除会话注册项与所有内存数据，之后任何 `session.status/capture/observer.subscribe` 返回 `SESSION_NOT_FOUND`（不保留墓碑/历史）。
-- 用户会话同样适用空闲 TTL（默认继承全局）；用户输入/输出会刷新活动。GUI 设置中的空闲 TTL 修改对新会话生效，已存在会话仅 Agent 可 `set_ttl`（用户会话也可由 GUI 通过 profile 设置，但生效规则见文档 10）。
+- GUI 创建的用户会话默认 `ttl_seconds=0`（不限时），不继承 Agent/CLI 的全局默认 TTL；用户输入/输出仍刷新活动记录。若调用方显式传入非 0 `ttl_seconds`，则按同一空闲规则生效（GUI 默认路径不传）；已存在会话仅 Agent 可 `set_ttl`。
 
 ## 4.8 断线、异常与资源回收（SRV-05/06）
 

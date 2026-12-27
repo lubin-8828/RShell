@@ -4,11 +4,11 @@ Windows 桌面 SSH 客户端与 Agent 友好的有状态终端工具：Rust 守�
 
 ## 文档
 
-- 需求：`docs/REQUIREMENTS.md`（84 条，M0–M4）
+- 需求：`docs/REQUIREMENTS.md`（85 条，M0–M4）
 - 设计：`DESIGN.md` 与 `docs/design/00`–`12`（所有设计均已覆盖需求并附追踪矩阵）
 - 测试用例：`docs/tests/M0-test-cases.md`、`M1-test-cases.md`、`M2-test-cases.md`、`M3-test-cases.md`、`M4-test-cases.md`
 - 开发规范：`CLAUDE.md`（动手前读设计、先改设计再改代码、代码与设计一致、Skill 同步检查）
-- Agent skill：`skills/rshell/SKILL.md`（RShell CLI / 观察窗口 / 认证 / 错误码使用指南；安装器会安装到所选 Agent 的 skills 目录）
+- Agent skill：`skills/rshell/SKILL.md` 与 `skills/rshell/references/cli-reference.md`（RShell CLI / 通用 `rshell api` 操作目录 / 观察窗口 / 认证 / 错误码使用指南；安装器会安装到所选 Agent 的 skills 目录）
 
 ## 构建
 
@@ -43,7 +43,7 @@ cargo build --release --manifest-path apps/gui/src-tauri/Cargo.toml --features c
 ## 快速使用
 
 - 启动 GUI：`rshell-gui.exe`（daemon 由 CLI/GUI 自动拉起）。
-- CLI 示例：`rshell new user@example.com --name test --show --json`、`rshell run -s test --json -- "uname -a"`、`rshell list --json`、`rshell show -s test --json`。
+- CLI 示例：`rshell -help`、`rshell new user@example.com --name test --show --json`、`rshell run -s test --json -- "uname -a"`、`rshell list --json`、`rshell show -s test --json`、`rshell api config.tree.get --json`。
 - Agent 使用指南：见 `skills/rshell/SKILL.md`（安装后位于所选 Agent skills 目录）。
 - 观察窗口：独立只读窗口随 Agent 会话自动弹出，**启动即全屏展示**；按 `F11` 在全屏/窗口模式间本地切换（不改变会话 PTY 尺寸与输出，也不读写普通窗口几何）；关闭观察窗口不结束会话，再次 `rshell show -s <name>` 或 `new --show` 重新打开仍默认全屏。详见 `docs/design/06-agent-observer-window.md`。
 - 无头运行与观察窗口见 `docs/design/05-agent-cli.md`、`06-agent-observer-window.md`。

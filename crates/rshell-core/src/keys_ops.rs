@@ -1,4 +1,4 @@
-//! SSH key management operations (`keys.*`), restricted to GUI main connections.
+//! SSH key management operations (`keys.*`) for GUI main and CLI connections.
 //! Private key material never crosses IPC.
 
 use std::fs;
@@ -213,10 +213,10 @@ impl Core {
         if !op.starts_with("keys.") {
             return None;
         }
-        if !conn.is_gui_main() {
+        if !conn.is_gui_main() && !conn.is_cli() {
             return Some(Err(RpcError::new(
                 codes::PERMISSION_DENIED,
-                "只有 GUI 主窗口连接可以管理 SSH 密钥",
+                "只有 CLI 或 GUI 主窗口连接可以管理 SSH 密钥",
             )));
         }
         let res = match op {

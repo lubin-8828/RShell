@@ -361,7 +361,7 @@ mod tests {
     #[test]
     fn settings_flow() {
         let store = ConfigStore::open_in_memory().unwrap();
-        assert_eq!(store.default_ttl_seconds(), 3600);
+        assert_eq!(store.default_ttl_seconds(), 600);
         store
             .set_setting("daemon.default_ttl_seconds", "120")
             .unwrap();
@@ -369,6 +369,6 @@ mod tests {
         store
             .set_setting("daemon.default_ttl_seconds", "5")
             .unwrap();
-        assert_eq!(store.default_ttl_seconds(), 3600);
+        assert_eq!(store.default_ttl_seconds(), 600);
     }
 }

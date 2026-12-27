@@ -2426,6 +2426,12 @@ impl SessionActor {
                 Ok(payload)
             }
             "logs.session_status" => {
+                if !matches!(self.owner.kind, SessionOwnerKind::Gui) {
+                    return Err(RpcError::new(
+                        codes::LOGGING_NOT_SUPPORTED,
+                        "Agent/CLI 会话不支持日志记录",
+                    ));
+                }
                 let enabled = self.logger.is_some();
                 let path = self
                     .logger

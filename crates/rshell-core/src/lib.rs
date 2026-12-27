@@ -644,7 +644,16 @@ impl Core {
             }
             None => None,
         };
-        let ttl = p.ttl_seconds.unwrap_or(if is_gui { 0 } else { 3600 });
+        let default_ttl = if is_gui {
+            0
+        } else {
+            self.inner
+                .config
+                .lock()
+                .map(|c| c.default_ttl_seconds())
+                .unwrap_or(rshell_types::DEFAULT_TTL_SECONDS)
+        };
+        let ttl = p.ttl_seconds.unwrap_or(default_ttl);
         if ttl > 604_800 || (ttl != 0 && ttl < 60) {
             return Err(RpcError::invalid(
                 "ttl_seconds 必须为 0（禁用）或 60..=604800 秒",

@@ -169,7 +169,7 @@
 
 | 用例 ID | 步骤/输入 | 预期 | 实际结果 |
 | --- | --- | --- | --- |
-| M0-S-01 | `new root@test-host --key ... --name intx --json` | rc=0；JSON 含 session_id/name/status=active/cols=120/rows=30/shell=bash/ttl_seconds=3600；stdout 仅 JSON | 完全符合 |
+| M0-S-01 | `new root@test-host --key ... --name intx --json` | rc=0；JSON 含 session_id/name/status=active/cols=120/rows=30/shell=bash/ttl_seconds=600（v1.15 默认 TTL 改为 600s）；stdout 仅 JSON | 完全符合（历史默认 3600s 证据；v1.15 后回归 600s） |
 | M0-S-02 | 人类模式 `new root@... --key ... --name h1`（不带 --json） | stdout `session_id: ...` 与 `name: ...` 行；stderr 空；rc=0 | 符合 |
 | M0-S-03 | `list --json` / `list`（人类表格） | JSON 数组含活跃会话；人类表格列 `SESSION_ID NAME STATE SHELL LOCAL HOST PORT USER COLS ROWS BUSY TTL`；空列表人类模式 stderr `(no active sessions)` | 符合（空列表与多会话均验证） |
 | M0-S-04 | 用名称 `-s intx` 与 session_id 分别执行 `status/run/capture` | 都能解析目标；`status --json` 含 busy/current_run/cwd/prompt/shell_ready/idle_remaining_seconds 等 | 符合 |
@@ -243,7 +243,7 @@
 | M0-C-04 | 队列上限/多个排队（16 上限） | 超过上限 `RESOURCE_LIMIT`/`SESSION_BUSY`；不无限增长 | 代码路径（未达 16 上限实测，见第 11 节） |
 | M0-TTL-01 | `new ... --ttl 60s --name ttla`，2s 后 `run 'echo keepalive'`，~48s `status`，~66s `status` | 48s 时存在且 `idle_remaining_seconds≈12~14`；66s 时 `SESSION_NOT_FOUND`；status 不刷新 TTL | 通过：48s 剩余 14，66s SESSION_NOT_FOUND（rc=255） |
 | M0-TTL-02 | `new ... --ttl 60s --name ttlb`，启动 70s 长命令；~64s 检查 status；70s 完成后立即 run | 忙时 TTL 暂停：64s status 仍 active/busy=true，剩余约 60s；命令完成后仍可 run（run2 成功） | 通过：64s busy=true idle_remaining=60；run 70.0s completed；run2 rc=0（after-busy） |
-| M0-TTL-03 | 默认 TTL 不传 `--ttl` | status.ttl_seconds=3600（默认 3600s） | 通过（M0-S-01） |
+| M0-TTL-03 | 默认 TTL 不传 `--ttl`；全局 `daemon.default_ttl_seconds` 覆盖 | status.ttl_seconds=600（默认 600s）；设置 `daemon.default_ttl_seconds=900` 后新建为 900；GUI 创建用户会话默认 0 | 通过（v1.15：默认 600、全局 900 覆盖已实测；GUI 0 由代码路径与安装版回归覆盖） |
 | M0-TTL-04 | TTL 到期自动销毁 | 会话从列表/registry 移除，SSH/PTY 释放，订阅者收到 session.closed | 通过（TTL-01 到期后 SESSION_NOT_FOUND；资源清理随 drop 流程） |
 | M0-TTL-05 | 等待/队列存在时 TTL 暂停 | `wait.*` 待处理或队列非空时不计空闲；空闲从最后一次活动/完成恢复 | 代码检查 `is_ttl_paused()` 包含 waiters/queued；TTL-02 覆盖 busy 分支 |
 | M0-T-01 | `run --timeout 1s` 边界 100ms–24h 参数校验 | 小于 100ms 或大于 24h → `INVALID_ARGUMENT`；`--timeout 0` 拒绝 | 符合（CLI 解析；100ms/24h 边界已按代码校验） |
@@ -318,7 +318,7 @@
 | 慢消费者积压/降级 | 订阅队列与 `slow_consumer` resync 代码已实现；M0 未构造慢 GUI 压力（M1 观察窗口联调时补测） | M1 测试用例 |
 | 密码/口令从 GUI 弹窗输入 | M0 仅 CLI 交互（stdin/tty）；M2 动态表单 | M2 |
 | PPK v2/v3 私钥 | AUTH-03 中 PPK 明确排期 M2；M0 支持 OpenSSH/PEM（PKCS#1/PKCS#8/EC） | M2 |
-| 不传 --ttl 默认 3600、全局配置覆盖 | 默认值已测；全局 `daemon.default_ttl`/settings 覆盖在 M0 未改配置验证 | M2/M4 |
+| 不传 --ttl 默认 600、全局配置覆盖 | v1.15 已测默认 600 与全局 `daemon.default_ttl_seconds=900` 覆盖；GUI 默认 0 由安装版回归 | M2/M4 |
 | `--cols 0` / `--rows 0` 行为 | 设计尺寸默认/校验与 CLI 实际路径需在 M2 GUI 终端尺寸体系中统一核对；本轮未构造该边界用例 | M2 |
 | 忽略 SIGINT 运行输出为空 | M0-R-14 中 `trap "" INT; sleep 4; echo ignored-done` 最终 completed/0 但 output 为空；需确认是中断清行还是输出捕获边界，补回归 | M0 回归修复项（见下） |
 | 队列 16 上限实测 | 未实际填满 16 个排队 | M1 前补测 |

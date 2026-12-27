@@ -10,8 +10,8 @@ RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标�
 
 本项目已按规则 4 树状拆分，根文档保持全局约定与导航索引，模块级详细设计（按功能粒度）位于 `docs/design/`：
 
-- 需求基线：`docs/REQUIREMENTS.md`（84 条需求，v1.12）
-- 追踪矩阵：`docs/design/00-requirements-traceability.md`（84 条需求 ↔ 设计章节 ↔ 测试）
+- 需求基线：`docs/REQUIREMENTS.md`（85 条需求，v1.15）
+- 追踪矩阵：`docs/design/00-requirements-traceability.md`（85 条需求 ↔ 设计章节 ↔ 测试）
 - 架构与后台服务：`docs/design/01-architecture-and-daemon.md`
 - IPC 协议、角色与安全：`docs/design/02-ipc-protocol-and-security.md`
 - SSH 传输、认证与主机密钥：`docs/design/03-ssh-transport-auth-hostkeys.md`
@@ -58,13 +58,13 @@ RShell 是 Windows x64 桌面 SSH 客户端（对标 Xshell 完整功能目标�
 
 ### 规则 5：Skill 同步检查
 
-所有改动都需要检查是否涉及 Skill 变化。若改动影响 Agent 的使用方式（包括但不限于 CLI 命令/参数/输出格式/错误码/退出码、认证与凭据约定、观察窗口、会话限制、安装路径与安装流程），必须及时同步修改项目内 `skills/rshell/SKILL.md`（及相关脚本/资源）与安装器对 skill 的打包/安装逻辑，并验证 skill 随安装包正确安装。
+所有改动都需要检查是否涉及 Skill 变化。若改动影响 Agent 的使用方式（包括但不限于 CLI 命令/参数/输出格式/错误码/退出码、认证与凭据约定、观察窗口、会话限制、安装路径与安装流程），必须及时同步修改项目内 `skills/rshell/SKILL.md`（及相关脚本/资源，如 `references/` 下的详细 CLI 参考）与安装器对 skill 的打包/安装逻辑，并验证 skill 随安装包正确安装。
 
 ## 开发速览
 
 - **当前阶段**：M0–M4 已实现并交付（Rust workspace `crates/rshell-*`、`apps/gui`、安装器与测试文档 `docs/tests/M0`–`M4`）；维护的 Agent skill 位于 `skills/rshell/SKILL.md`，随安装器安装到用户选择的 Agent skills 目录（PI Agent、Claude Code 或自定义目录）。动手前先读 `DESIGN.md` + `02-ipc-protocol-and-security.md` + 对应功能文档。
 - **Skill 维护**：`skills/rshell/SKILL.md` 是面向 Agent 的权威使用说明；任何影响 CLI/安装/能力边界的改动都必须按规则 5 同步更新该文件，并更新 `docs/tests/M4-test-cases.md` 的安装验证记录。
-- **文档校验（当前即可运行）**：`node scripts/check-traceability.mjs`（校验 84 个需求 ID 在 REQUIREMENTS 与 00 矩阵一一对应、矩阵每行有设计与验证列、全部 Markdown 相对链接存在、旧命名/旧路径扫描）；任何文档改动后必须运行并通过。
+- **文档校验（当前即可运行）**：`node scripts/check-traceability.mjs`（校验 85 个需求 ID 在 REQUIREMENTS 与 00 矩阵一一对应、矩阵每行有设计与验证列、全部 Markdown 相对链接存在、旧命名/旧路径扫描）；任何文档改动后必须运行并通过。
 - **目标平台与工具链**：仅 Windows x64（Win10 1909+/Win11）；Rust stable（建议 1.96+）、Node.js 24+、npm、WebView2 Evergreen；Tauri 2 + React/TS/Ant Design 6/xterm.js；核心 Rust（tokio/russh/russh-sftp/ssh-key/portable-pty/alacritty_terminal/encoding_rs/rusqlite 等，以锁定版本为准）。无需管理员权限，默认安装到 `%LOCALAPPDATA%\Programs\RShell`（安装向导可选择其他目录，并将所选目录自动加入用户 PATH）。
 - **验证命令**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets`、`cargo test --workspace`、`npm run --prefix apps/gui build`、`node scripts/check-traceability.mjs`；发布构建使用 `scripts/build-release.ps1 -Version <ver>`；完整套件/性能基准/CI 门禁见 `docs/design/12-packaging-nfr-testing.md` §12.9。
 - **关键注意**：

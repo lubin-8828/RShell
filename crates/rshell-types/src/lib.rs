@@ -6,7 +6,7 @@ use serde_json::Value;
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_COLS: u16 = 120;
 pub const DEFAULT_ROWS: u16 = 30;
-pub const DEFAULT_TTL_SECONDS: u64 = 3600;
+pub const DEFAULT_TTL_SECONDS: u64 = 600;
 pub const MIN_TTL_SECONDS: u64 = 60;
 pub const MAX_TTL_SECONDS: u64 = 7 * 24 * 3600;
 pub const MAX_SESSIONS: usize = 64;
@@ -638,7 +638,7 @@ mod tests {
             encoding: None,
         };
         assert_eq!(p.size(), TermSize::new(DEFAULT_COLS, DEFAULT_ROWS));
-        assert_eq!(p.ttl_seconds.unwrap_or(DEFAULT_TTL_SECONDS), 3600);
+        assert_eq!(p.ttl_seconds.unwrap_or(DEFAULT_TTL_SECONDS), 600);
         assert_eq!(
             LocalShellSpec::Wsl {
                 distro: Some("Ubuntu".into())
