@@ -600,6 +600,8 @@ body.tab-dragging, body.tab-dragging * { cursor: default !important; user-select
 .main-status-sep { color: #334155; }
 .main-light .main-status-sep { color: #cbd5e1; }
 .main-status-enc { color: #7dd3fc; }
+.main-paste-notice { color: #7dd3fc; font-weight: 500; }
+.main-light .main-paste-notice { color: #0369a1; }
 .main-context-menu { position: fixed; z-index: 9999; min-width: 160px; padding: 4px; background: #111a2e; border: 1px solid #2b3b57; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .main-light .main-context-menu { background: #ffffff; border-color: #d5deea; }
 .main-context-item { padding: 6px 10px; font-size: 13px; border-radius: 4px; cursor: pointer; }

@@ -176,6 +176,7 @@ export class TabTerminal {
   private highlightTimer: number | null = null;
   private fitAddon: FitAddon;
   private replayWrites = 0;
+  private bypassFocusGuard = false;
   private hostEl: HTMLElement;
   private resizeObserver: ResizeObserver | null = null;
   private fitTimer: number | null = null;
@@ -236,8 +237,10 @@ export class TabTerminal {
     });
     this.term.onData((data) => {
       if (this.replayWrites > 0) return;
-      const ta = (this.term as any).textarea as HTMLElement | undefined;
-      if (!ta || document.activeElement !== ta) return;
+      if (!this.bypassFocusGuard) {
+        const ta = (this.term as any).textarea as HTMLElement | undefined;
+        if (!ta || document.activeElement !== ta) return;
+      }
       if (this.opts.readOnly !== false && !this.opts.onData) return;
       this.opts.onData?.(data);
     });
@@ -514,6 +517,17 @@ export class TabTerminal {
 
   focus() {
     this.term.focus();
+  }
+
+  pasteText(text: string) {
+    // 弹窗确认后焦点可能仍在模态框内，程序化粘贴需绕过“仅聚焦页签可输入”的检查。
+    this.bypassFocusGuard = true;
+    try {
+      this.term.focus();
+      this.term.paste(text);
+    } finally {
+      this.bypassFocusGuard = false;
+    }
   }
 
   refresh() {

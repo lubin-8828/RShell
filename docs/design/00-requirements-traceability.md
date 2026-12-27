@@ -1,7 +1,7 @@
 # 00 需求追踪矩阵（REQUIREMENTS ↔ 设计 ↔ 验证）
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.7，共 82 条）
+> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.8，共 82 条）
 > 相关文档：[01](./01-architecture-and-daemon.md) · [02](./02-ipc-protocol-and-security.md) · [03](./03-ssh-transport-auth-hostkeys.md) · [04](./04-session-engine.md) · [05](./05-agent-cli.md) · [06](./06-agent-observer-window.md) · [07](./07-terminal-and-rendering.md) · [08](./08-gui-shell-and-profiles.md) · [09](./09-sftp.md) · [10](./10-profiles-keys-credentials-lock.md) · [11](./11-terminal-tools.md) · [12](./12-packaging-nfr-testing.md)
 > 更新日期：2026-12-27
 > 校验脚本：`node scripts/check-traceability.mjs`（校验 82 条 ID 与 REQUIREMENTS 一一对应、追踪矩阵无缺项、文档相对链接存在）
@@ -116,7 +116,7 @@
 | TERM-02 | 回滚行数（默认 10000，可设 0）；Ctrl+F 搜索、上下匹配、大小写/正则、高亮、定位、清空缓冲 | 07 §7.2.3、§7.7；02 §2.4.2（`session.clear_scrollback`）；12 §12.6.3 | UT-TERM：回滚上限/搜索/清空；IT-GUI：搜索栏/高亮/定位/清空；`session.clear_scrollback` 仅用户会话可清影子回滚 | M2 |
 | TERM-03 | 字体族/字号/行高/粗体/光标样式；≥6 内置配色+自定义主题；全球/会话配置即时生效持久化 | 07 §7.7；08 §8.7.1、§8.10；12 §12.6.3 | IT-GUI：字体/主题即时重绘与持久化；UT-CONFIG：主题表读写/校验；内置主题数量断言 | M2 |
 | TERM-04 | 默认 UTF-8 + GBK/GB18030/GB2312/Big5/Shift_JIS/UTF-16LE；daemon 解码驱动影子终端，GUI 与 capture 一致；Zmodem 二进制旁路 | 07 §7.4.1、§7.4.2、§7.3；04 §4.3；12 §12.6.3 | UT-TERM：7 种编码解码/影子终端/capture 一致性；IT-GUI+IT-SESSION-CLI：GBK 输出 GUI/capture 均为正确中文；Zmodem 绕过编码（IT-TOOLS） | M2（影子终端支持 M0） |
-| TERM-05 | 中文 IME 组合输入；可配置按键映射；选中即自动复制；右键终端区自动粘贴（多行确认）；无工具栏复制/粘贴按钮；选区 Ctrl+C/无选区中断、Ctrl+V；粘贴保护 | 07 §7.5.1、§7.5.2、§7.7；08 §8.2/8.5；12 §12.3.2 | IT-GUI：IME 输入/按键映射/选区自动复制/右键粘贴/粘贴确认/无工具栏按钮；UT-TERM/前端单测：映射与粘贴保护；MANUAL：中文 IME 真机验证 | M2 |
+| TERM-05 | 中文 IME 组合输入；可配置按键映射；选中即自动复制；右键终端区自动粘贴（多行确认）；无工具栏复制/粘贴按钮；选区 Ctrl+C/无选区中断、Ctrl+V；粘贴保护；粘贴后在底部状态栏显示字符数并在 2 秒后消失，连续粘贴覆盖前一次提示 | 07 §7.5.1、§7.5.2、§7.7；08 §8.2/8.5；12 §12.3.2 | IT-GUI：IME 输入/按键映射/选区自动复制/右键粘贴/粘贴确认/无工具栏按钮/粘贴字符数状态栏提示；UT-TERM/前端单测：映射与粘贴保护；MANUAL：中文 IME 真机验证 | M2 |
 | TERM-06 | 窗口/分栏尺寸变化经 PTY 通知远端（SIGWINCH）；观察页永不发尺寸；初始尺寸可配 | 07 §7.6；06 §6.3.1、§6.5；04 §4.5.4 | UT-TERM/IT-GUI：stty size 随用户窗口变化；IT-OBS：观察窗口 resize 不改变远端尺寸与 PTY；初始尺寸配置校验 | M2（观察只读约束 M1） |
 | TERM-07 | 影子终端（屏幕+回滚+模式）支持 capture 文本与观察快照；正确处理 ANSI/宽字符/alt screen | 07 §7.3.1–§7.3.3；04 §4.3、§4.5.4 | UT-TERM：固定语料 capture 与真实屏幕一致、宽字符/alt screen/快照续流无错位；IT-SESSION-CLI capture 断言语料 | M0 |
 | TERM-08 | ConPTY 本地终端 PowerShell/cmd/WSL，统一会话/终端/日志模型，共享标签/搜索/主题/日志 | 07 §7.8；04 §4.9；08 §8.6；12 §12.11 | IT-SESSION-CLI/IT-GUI：本地 PowerShell（5/7）/cmd 交互、resize、WSL 已安装可用/未安装错误；日志/搜索/主题一致性 | M2 |

@@ -651,6 +651,8 @@ export default function MainApp() {
   const [saveProfileForm] = Form.useForm();
   const saveProfileSavePassword = Form.useWatch("savePassword", saveProfileForm);
   const [logStatus, setLogStatus] = useState<Record<string, { enabled: boolean; path?: string | null; error?: string | null }>>({});
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const pasteNoticeTimerRef = useRef<number | null>(null);
   const lastLockActivityRef = useRef(0);
 
   const lang: Lang = normalizeLang(settings["ui.language"]);
@@ -658,6 +660,18 @@ export default function MainApp() {
   langRef.current = lang;
   const tt = useCallback((zh: string, en: string) => tr(langRef.current, zh, en), []);
   const t = useCallback((zh: string, en: string) => tr(lang, zh, en), [lang]);
+  const showPasteNotice = useCallback((text: string) => {
+    const count = Array.from(text).length;
+    if (pasteNoticeTimerRef.current !== null) window.clearTimeout(pasteNoticeTimerRef.current);
+    setPasteNotice(tt(`已粘贴 ${count} 个字符`, `Pasted ${count} characters`));
+    pasteNoticeTimerRef.current = window.setTimeout(() => {
+      pasteNoticeTimerRef.current = null;
+      setPasteNotice(null);
+    }, 2000);
+  }, [tt]);
+  useEffect(() => () => {
+    if (pasteNoticeTimerRef.current !== null) window.clearTimeout(pasteNoticeTimerRef.current);
+  }, []);
   const themeMode = String(settings["ui.theme_mode"] || "system");
   const isLight = themeMode === "light" || (themeMode === "system" && !systemDark);
   const closePromptRef = useRef(false);
@@ -1544,10 +1558,11 @@ export default function MainApp() {
     if (!text) return;
     const doPaste = () => {
       try {
-        entry.term.paste(text);
+        entry.pasteText(text);
       } catch {
         sendInputToTab(tabId, text.replace(/\r?\n/g, "\r"), true);
       }
+      showPasteNotice(text);
     };
     if (text.includes("\n") && settings["terminal.paste_multiline_confirm"] !== false) {
       modal.confirm({
@@ -1560,7 +1575,7 @@ export default function MainApp() {
     } else {
       doPaste();
     }
-  }, [modal, msg, sendInputToTab, settings, tt]);
+  }, [modal, msg, sendInputToTab, settings, showPasteNotice, tt]);
 
   const clearActiveScrollback = useCallback(() => {
     const tabId = activeIdRef.current;
@@ -1750,6 +1765,35 @@ export default function MainApp() {
       window.removeEventListener("click", onClick);
     };
   }, [copySelection, pasteToActive]);
+
+  // 统一终端粘贴入口：Ctrl+V / Shift+Insert 也走 pasteToActive（多行确认 + 字符数提示）。
+  useEffect(() => {
+    const onPasteKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const isCtrlV = e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && key === "v";
+      const isShiftInsert = e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key === "Insert";
+      if (!isCtrlV && !isShiftInsert) return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest?.(".main-term-host")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void pasteToActive();
+    };
+    const onNativePaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest?.(".main-term-host")) return;
+      const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+      if (!tab || !["connected", "syncing"].includes(tab.status)) return;
+      const text = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+      if (text) showPasteNotice(text);
+    };
+    window.addEventListener("keydown", onPasteKey, true);
+    document.addEventListener("paste", onNativePaste, true);
+    return () => {
+      window.removeEventListener("keydown", onPasteKey, true);
+      document.removeEventListener("paste", onNativePaste, true);
+    };
+  }, [pasteToActive, showPasteNotice]);
 
   useEffect(() => {
     if (!showSearch) return;
@@ -4121,6 +4165,12 @@ export default function MainApp() {
                 )}
               </div>
               <div className="main-status-right">
+                {pasteNotice && (
+                  <>
+                    <span className="main-paste-notice" role="status" aria-live="polite">{pasteNotice}</span>
+                    <span className="main-status-sep">|</span>
+                  </>
+                )}
                 <span>{daemonConnected ? t("daemon 在线", "daemon online") : t("daemon 离线", "daemon offline")}</span>
               </div>
             </div>

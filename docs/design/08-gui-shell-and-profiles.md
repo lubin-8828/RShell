@@ -88,7 +88,7 @@ rshell-gui (Tauri 2, 每窗口独立进程，单 WebviewWindow)
 - **会话底部快速命令栏**（TOOL-01，参考 Xshell）：固定在当前会话窗口最底部（终端区下方、状态栏上方），横向排列分组下拉、快速命令按钮（点击向当前活跃用户可发送会话发送命令，观察窗口/只读会话禁用）与“管理”按钮（打开分组/命令 CRUD 弹窗）；栏可折叠，但**不放在工具面板或页签中**。
 - **可停靠工具面板**（默认隐藏，停靠右侧时宽 340px）：仅承载“SFTP 文件”树状浏览器（09 文档；支持拖拽上传、传输状态区仅显示进行中/失败并在成功后自动清除），停靠位置枚举 `right`/`left`/`bottom`，默认 `right`；通过面板标题栏菜单切换停靠位置，支持拖拽调整尺寸（左/右侧宽 260–600px，底部高 160–480px）、显示/隐藏与重置；**底部停靠时必须严格遵守 8.2.2 的 flex 高度约束，不得覆盖终端或裁切内容，面板内容超出时内部滚动**；不做独立浮动窗口；面板状态随窗口布局持久化。SFTP 面板内容见 09 文档；对话窗口不显示快速命令栏与主工具栏（06 文档）。
   - **底部停靠与滚动约束**（GUI-01）：主工作区（`.main-workspace`）为纵向 flex（`min-height:0; overflow:hidden`），终端/欢迎页区域（`.main-content`）始终占据剩余空间（`flex:1 1 0; min-height:0; overflow:hidden`），底部工具面板（`.main-dock-bottom`）为其下方独立 flex 子项，**不得覆盖或遮挡终端/会话区域**；底部面板高度限制在 160–480px 且不超过工作区剩余高度，整体 `overflow:hidden`。面板内部 AntD Tabs 的完整高度链（AntD 6 实际 DOM：`.ant-tabs` → `.ant-tabs-body-holder` → `.ant-tabs-body` → `.ant-tabs-content`（`active`/`hidden`）→ 内容；同时兼容 AntD 5 的 `.ant-tabs-content-holder`/`.ant-tabs-tabpane`）必须逐级 `flex:1 1 0; min-height:0; height:100%; overflow:hidden`；隐藏页签 `.ant-tabs-content-hidden { display:none !important; }`，激活页签 `.ant-tabs-content-active { display:flex; flex-direction:column; }`。由面板内容区（`.m3-panel` 等）自行 `overflow:auto` 或内部列表（如 `.m3-list` `flex:1; min-height:0; overflow:auto`）滚动，确保内容超长时出现可用纵向滚动条并可滚动到底（工具面板内容不得被裁切、不出现滚动条失效）。左右停靠同样遵循 `min-width:0`/独立宽度与内容滚动约束。
-- **状态栏**：左侧当前会话名+连接状态；中部 host:port + `cols×rows` + 编码；右侧 TTL 剩余（仅 Agent 观察页签显示；主窗口用户会话无 TTL）或当前时间/网络状态；错误 toast 与状态栏可点击查看详情。状态实时更新（`term.resized`、`term.encoding`、`session.state`）。
+- **状态栏**：左侧当前会话名+连接状态；中部 host:port + `cols×rows` + 编码；右侧 TTL 剩余（仅 Agent 观察页签显示；主窗口用户会话无 TTL）或当前时间/网络状态；用户会话每次粘贴后在右侧临时显示“已粘贴 N 个字符”（2 秒后自动消失，连续粘贴覆盖上一次提示并重置计时）；错误 toast 与状态栏可点击查看详情。状态实时更新（`term.resized`、`term.encoding`、`session.state`）。
 - **高 DPI 与多显示器**：
   - 全部使用逻辑像素（CSS px）与 Ant Design 栅格/flex 布局，Tauri WebView2 自动按系统 DPI 缩放；字体渲染使用 xterm.js 的 `devicePixelRatio` 自动适配；100%–200% 缩放下不出现布局溢出/遮挡；窗口位置/大小持久化用逻辑坐标，恢复时校验当前显示器工作区，若矩形完全落在不存在的显示器上则钳制到主显示器可见区域并保留尺寸上限；多显示器间拖动/跨屏缩放正常。
   - 最小窗口尺寸 960×600（主窗口），保证菜单/标签/终端可用；观察窗口最小 800×500、启动默认全屏（F11 切换窗口化全屏）；不强制固定宽高比。
@@ -299,7 +299,7 @@ interface TabModel {
 - **密码处理**：前端密码输入仅保存在组件局部 state，提交后立即清空 state；不写入 store/localStorage/日志/错误上报；保存到 Credential Manager 经 daemon `creds.set`（ref 为 `profile/<id>/password` 或 `profile/<id>/key-passphrase`，10 文档），前端不持久化。
 - **连接错误展示**：标签内错误面板显示本地化消息（由错误码映射 + details），列出：错误码、简短说明、建议动作（如 `AUTH_FAILED`→检查用户名/密码/密钥；`CONNECTION_REFUSED`→检查主机端口/防火墙；`HOST_KEY_CHANGED`→核实主机并在 known_hosts 管理器删除旧条目后重连；`DAEMON_UNAVAILABLE`→后台服务未运行/重试；`DNS_FAILED` 等）；提供“重试”“编辑会话属性”“复制错误详情（不含敏感信息）”按钮。
 - **断开与重连**：标签右键/会话菜单提供“断开并保留标签”（调用 `session.kill`，标签置 `disconnected` 并保留配置）与“关闭标签”（销毁会话并移除标签）；SSH 意外断线同样保留标签并置 `disconnected`/`error`；点击“重连”创建新会话（新 session_id）并重建终端内容。
-- 用户会话输入（键盘/粘贴/鼠标/IME）与交互细节见 07 文档；**终端内选中文本自动复制到剪贴板，右键终端区默认自动粘贴（多行粘贴仍弹保护确认），不提供工具栏复制/粘贴按钮**；观察页签仅可选中复制、禁止粘贴；仅 `connected` 状态可输入，connecting/disconnected/error 状态禁用并显示遮罩；所有输入经 daemon 权限校验（仅该 GUI 连接拥有的用户会话）。
+- 用户会话输入（键盘/粘贴/鼠标/IME）与交互细节见 07 文档；**终端内选中文本自动复制到剪贴板，右键终端区默认自动粘贴（多行粘贴仍弹保护确认），不提供工具栏复制/粘贴按钮；每次粘贴后在底部状态栏右侧显示“已粘贴 N 个字符”，2 秒后消失，连续粘贴覆盖上一次提示并重置计时**；观察页签仅可选中复制、禁止粘贴；仅 `connected` 状态可输入，connecting/disconnected/error 状态禁用并显示遮罩；所有输入经 daemon 权限校验（仅该 GUI 连接拥有的用户会话）。
 
 ### 8.5.2 系统对话框与通知
 
