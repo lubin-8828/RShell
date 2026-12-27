@@ -3982,7 +3982,6 @@ export default function MainApp() {
           <Space wrap size="small">
             <Button size="small" type="primary" onClick={() => setQuickOpen(true)}>{t("快速连接", "Quick Connect")}</Button>
             <Button size="small" onClick={() => void createDefaultLocalTab()}>{t("增加会话", "New Tab")}</Button>
-            <Button size="small" onClick={() => setLocalOpen(true)}>{t("本地终端", "Local Terminal")}</Button>
             <Button size="small" type={rightPanelVisible ? "primary" : "default"} onClick={() => setRightPanelVisible((v) => !v)}>{t("工具面板", "Tools")}</Button>
             <Button size="small" type={syncInputEnabled ? "primary" : "default"} onClick={toggleSyncInput}>
               {syncInputEnabled ? t(`同步输入：开 (${syncReceiverCount})`, `Sync Input: On (${syncReceiverCount})`) : t("同步输入", "Sync Input")}
