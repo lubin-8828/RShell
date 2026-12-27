@@ -44,7 +44,7 @@ cargo build --release --manifest-path apps/gui/src-tauri/Cargo.toml --features c
 
 - 启动 GUI：`rshell-gui.exe`（daemon 由 CLI/GUI 自动拉起）。
 - CLI 示例：`rshell -help`、`rshell new user@example.com --name test --show --json`、`rshell run -s test --json -- "uname -a"`、`rshell list --json`、`rshell show -s test --json`、`rshell api config.tree.get --json`。
-- Agent 使用指南：见 `skills/rshell/SKILL.md`（安装后位于所选 Agent skills 目录）。
+- Agent 使用指南：见 `skills/rshell/SKILL.md` 与 `skills/rshell/references/cli-reference.md`（安装后位于所选 Agent skills 目录下的 `rshell/`）。
 - 观察窗口：独立只读窗口随 Agent 会话自动弹出，**启动即全屏展示**；按 `F11` 在全屏/窗口模式间本地切换（不改变会话 PTY 尺寸与输出，也不读写普通窗口几何）；关闭观察窗口不结束会话，再次 `rshell show -s <name>` 或 `new --show` 重新打开仍默认全屏。详见 `docs/design/06-agent-observer-window.md`。
 - 无头运行与观察窗口见 `docs/design/05-agent-cli.md`、`06-agent-observer-window.md`。
 - 配置文件、密钥与日志位于 `%LOCALAPPDATA%\RShell`；凭据保存在 Windows Credential Manager（`RShell/<ref>`）。

@@ -74,7 +74,7 @@
 
 ## 4. 单元测试（`cargo test --workspace`）
 
-执行结果：**50 个测试全部通过**（`rshell-types` 5、`rshell-config` 4、`rshell-core` 23、`rshell-proto` 4、`rshell-terminal` 14；doc-tests 0）；其中 `rshell-config` 含默认 default 文件夹迁移与保护测试 `default_folder_tests`，`rshell-core` 含 UTF-8 触发缓冲边界测试 `trigger_search_start_utf8_boundary`、7 项 `observer::tests`、4 项 `m3::tests`、10 项 `session::tests`（含 root 切换状态/提示检测/失败检测 3 项与 `login_commands_state_parsing_and_payload`）、2 项 `config_ops::tests`（登录后预设命令 trim/空行/条数/长度/非法字符校验）。
+执行结果：**54 个测试全部通过**（`rshell-types` 5、`rshell-config` 4、`rshell-core` 23、`rshell-proto` 4、`rshell-terminal` 14、`rshell-cli` 4；doc-tests 0）；其中 `rshell-config` 含默认 default 文件夹迁移与保护测试 `default_folder_tests`，`rshell-core` 含 UTF-8 触发缓冲边界测试 `trigger_search_start_utf8_boundary`、7 项 `observer::tests`、4 项 `m3::tests`、10 项 `session::tests`（含 root 切换状态/提示检测/失败检测 3 项与 `login_commands_state_parsing_and_payload`）、2 项 `config_ops::tests`（登录后预设命令 trim/空行/条数/长度/非法字符校验）。
 
 | 编号 | 测试/组 | 验证点 | 结果 |
 | --- | --- | --- | --- |
