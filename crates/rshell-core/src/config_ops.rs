@@ -769,6 +769,7 @@ fn collect_credential_refs(data: &Value) -> Vec<String> {
     if let Some(auth) = data.get("auth") {
         push(auth.get("passwordCredentialRef"));
         push(auth.get("passphraseCredentialRef"));
+        push(auth.get("rootPasswordCredentialRef"));
     }
     if let Some(obj) = data.as_object() {
         if let Some(s) = obj.get("socksPasswordCredentialRef") {
@@ -921,6 +922,36 @@ fn normalize_profile(
         if methods.is_empty() || methods.iter().any(|m| !allowed.contains(&m.as_str())) {
             return Err(RpcError::invalid("auth.methods 包含未知方法或为空"));
         }
+        let root_switch_method = if user.trim() == "root" {
+            None
+        } else {
+            match auth.get("rootSwitchMethod") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) => match s.trim() {
+                    "" => None,
+                    "su" | "sudo su" => Some(s.trim().to_string()),
+                    _ => return Err(RpcError::invalid("rootSwitchMethod 必须为 su 或 sudo su")),
+                },
+                Some(_) => return Err(RpcError::invalid("rootSwitchMethod 必须为字符串")),
+            }
+        };
+        let root_password_ref = if root_switch_method.is_some() {
+            match auth.get("rootPasswordCredentialRef") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if s.trim().is_empty() => None,
+                Some(Value::String(s)) => {
+                    let r = s.trim();
+                    validate_cred_ref(r)?;
+                    if !r.starts_with(&format!("profile/{id}/")) {
+                        return Err(RpcError::invalid("root 密码凭据引用不属于当前会话配置"));
+                    }
+                    Some(r.to_string())
+                }
+                Some(_) => return Err(RpcError::invalid("rootPasswordCredentialRef 必须为字符串")),
+            }
+        } else {
+            None
+        };
         if let Some(key_id) = auth
             .get("keyId")
             .and_then(|v| v.as_str())
@@ -1001,6 +1032,17 @@ fn normalize_profile(
             .as_object_mut()
             .unwrap();
         auth_obj.insert("methods".into(), json!(methods));
+        if let Some(method) = &root_switch_method {
+            auth_obj.insert("rootSwitchMethod".into(), json!(method));
+            if let Some(r) = &root_password_ref {
+                auth_obj.insert("rootPasswordCredentialRef".into(), json!(r));
+            } else {
+                auth_obj.remove("rootPasswordCredentialRef");
+            }
+        } else {
+            auth_obj.remove("rootSwitchMethod");
+            auth_obj.remove("rootPasswordCredentialRef");
+        }
         Ok((name, folder_id, "ssh".to_string(), out))
     } else {
         let local = obj
@@ -1026,6 +1068,10 @@ fn normalize_profile(
             .as_object_mut()
             .unwrap();
         local_obj.insert("shell".into(), json!(shell));
+        if let Some(auth_obj) = o.get_mut("auth").and_then(Value::as_object_mut) {
+            auth_obj.remove("rootSwitchMethod");
+            auth_obj.remove("rootPasswordCredentialRef");
+        }
         Ok((name, folder_id, "local".to_string(), out))
     }
 }

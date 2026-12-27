@@ -460,17 +460,17 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 npm --prefix apps/gui run build        # tsc --noEmit + vite build；前端无独立 lint/test 脚本
-node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 82 IDs 与 00 矩阵一一对应、文档链接存在
+node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 83 IDs 与 00 矩阵一一对应、文档链接存在
 ```
 
 - CI 平台：Windows runner（`windows-latest`）执行构建、单测、集成、安装包构建与安装/卸载冒烟；Linux 容器仅用于 SSH/SFTP/Zmodem 夹具；`cargo audit` 与前端审计作为定时/发布检查（失败需评估记录，不静默忽略）。
 - 强制门禁：fmt、clippy（无 warning）、类型检查、lint、单测/协议/角色矩阵、核心集成（IT-SSH/IT-SESSION-CLI/IT-OBS 关键用例）、安装包构建成功；Nightly：完整集成、性能、24h 稳定性按周、fuzz。
-- 发布门禁：全部 CI 绿 + 性能基准达标/无未解释劣化 + SEC 清单通过 + 兼容性矩阵 + 手工验收关键场景 + 需求追踪矩阵 82/82 有设计与测试/验收入口 + CHANGELOG 更新。
+- 发布门禁：全部 CI 绿 + 性能基准达标/无未解释劣化 + SEC 清单通过 + 兼容性矩阵 + 手工验收关键场景 + 需求追踪矩阵 83/83 有设计与测试/验收入口 + CHANGELOG 更新。
 - 不滥用 `unsafe`/`unwrap`（NFR-06）：IPC 边界/解析/用户输入路径禁止 `unwrap`/`expect`（除启动期不可恢复且会记录日志的初始化）；`unsafe` 仅限受控 Windows API 封装并经安全注释与审查。
 
 ### 12.9.3 验收矩阵与里程碑
 
-- 需求级映射见 [`00-requirements-traceability.md`](./00-requirements-traceability.md)：82/82 每条需求列出设计章节与对应测试套件/验收方式；没有测试或验收入口的需求不得标为完成。
+- 需求级映射见 [`00-requirements-traceability.md`](./00-requirements-traceability.md)：83/83 每条需求列出设计章节与对应测试套件/验收方式；没有测试或验收入口的需求不得标为完成。
 - 里程碑验收按 `REQUIREMENTS.md` 的 M0–M4 推进；M4 必须完成全部需求回归与 `GEN-03` 全量覆盖确认（允许分期实现，但任何需求不得永久标为不支持）。
 - 关键验收场景（与 REQUIREMENTS §4 一致，M4 必须逐项有自动化或手工证据）：
   1. **Agent 无头主链路**：`rshell new` 自动拉起 daemon 并登录（不弹窗/静默）→ `run` 返回正确退出码与输出 → 复用同一会话不再登录 → `send/capture/wait` 驱动 vim/sudo/top/REPL → `kill`/TTL 后资源释放且无历史、daemon 内存无会话残留。
@@ -489,7 +489,7 @@ node scripts/check-traceability.mjs   # 校验 REQUIREMENTS 82 IDs 与 00 矩阵
 - **发布检查清单**：
   1. 版本号/CHANGELOG/依赖锁定更新；`cargo audit`、前端审计记录。
   2. CI 全绿、性能基准通过并归档、SEC 清单通过、SOAK 连续 2 次通过、兼容性矩阵通过。
-  3. 追踪矩阵校验 82/82；Requirement → 设计 → 测试链接可追溯；无过期/旧操作名/坏链接。
+  3. 追踪矩阵校验 83/83；Requirement → 设计 → 测试链接可追溯；无过期/旧操作名/坏链接。
   4. 干净虚拟机安装→使用→升级→卸载全流程；WebView2 缺失场景；保留/删除数据卸载两条路径均验证。
   5. 归档安装包哈希、测试/基准报告、验收签字。
 - **不支持的变更**：不删除或静默改变已发布错误码语义；不默认降级安全策略（主机密钥严格、观察者只读、凭据不落明文）；不引入管理员权限要求或远程内容加载（除非修订需求与安全评审）。

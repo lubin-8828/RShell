@@ -563,6 +563,7 @@ async fn cmd_new(args: NewArgs, json: bool, verbose: bool, quiet: bool) -> RpcRe
         use_agent: args.agent,
         keepalive_secs: None,
         term_type: None,
+        root_switch: None,
     };
     // 同 local 分支：--show 由 finish_new 的 ui.show_session 独占执行，
     // session.create 不再自动拉起观察进程。

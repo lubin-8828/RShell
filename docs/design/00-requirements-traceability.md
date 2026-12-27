@@ -1,10 +1,10 @@
 # 00 需求追踪矩阵（REQUIREMENTS ↔ 设计 ↔ 验证）
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.8，共 82 条）
+> 需求基线：[docs/REQUIREMENTS.md](../REQUIREMENTS.md)（v1.9，共 83 条）
 > 相关文档：[01](./01-architecture-and-daemon.md) · [02](./02-ipc-protocol-and-security.md) · [03](./03-ssh-transport-auth-hostkeys.md) · [04](./04-session-engine.md) · [05](./05-agent-cli.md) · [06](./06-agent-observer-window.md) · [07](./07-terminal-and-rendering.md) · [08](./08-gui-shell-and-profiles.md) · [09](./09-sftp.md) · [10](./10-profiles-keys-credentials-lock.md) · [11](./11-terminal-tools.md) · [12](./12-packaging-nfr-testing.md)
 > 更新日期：2026-12-27
-> 校验脚本：`node scripts/check-traceability.mjs`（校验 82 条 ID 与 REQUIREMENTS 一一对应、追踪矩阵无缺项、文档相对链接存在）
+> 校验脚本：`node scripts/check-traceability.mjs`（校验 83 条 ID 与 REQUIREMENTS 一一对应、追踪矩阵无缺项、文档相对链接存在）
 
 ---
 
@@ -16,16 +16,16 @@
 | CLI（Agent CLI） | 14 | 14 | 14 | 全覆盖 |
 | OBS（观察窗口） | 8 | 8 | 8 | 全覆盖 |
 | SRV（后台服务/会话内核） | 6 | 6 | 6 | 全覆盖 |
-| AUTH（SSH 认证与连接） | 9 | 9 | 9 | 全覆盖 |
+| AUTH（SSH 认证与连接） | 10 | 10 | 10 | 全覆盖 |
 | TERM（终端引擎） | 8 | 8 | 8 | 全覆盖 |
 | GUI（图形界面主窗口） | 11 | 11 | 11 | 全覆盖 |
 | SFTP（文件管理） | 5 | 5 | 5 | 全覆盖 |
 | KEY（密钥与 known_hosts） | 3 | 3 | 3 | 全覆盖 |
 | TOOL（Xshell 工具能力） | 7 | 7 | 7 | 全覆盖 |
 | NFR（非功能） | 7 | 7 | 7 | 全覆盖 |
-| **合计** | **82** | **82** | **82** | **82 / 82** |
+| **合计** | **83** | **83** | **83** | **83 / 83** |
 
-- **设计覆盖结论**：全部 82 条需求均有至少一个主设计章节落点；各设计文档末尾的“需求覆盖对照/覆盖与测试”提供反向索引。设计按功能粒度拆分（01–12），无“仅一句带过”的需求。
+- **设计覆盖结论**：全部 83 条需求均有至少一个主设计章节落点；各设计文档末尾的“需求覆盖对照/覆盖与测试”提供反向索引。设计按功能粒度拆分（01–12），无“仅一句带过”的需求。
 - **验证入口说明**：表中“验证/验收”列给出对应测试套件（见 12 §12.9.1）与关键验收点；未实现代码前，测试套件 ID 是实施与验收契约，不是已完成记录。里程碑按需求文档标注（M0–M4；完整版不裁剪任何需求）。
 - **测试套件图例**：`UT-PROTO` 协议/权限矩阵单元；`UT-AUTH` 认证/主机密钥/密钥单元；`UT-TERM` 编码/影子终端/快照单元；`UT-CONFIG` SQLite/配置单元；`UT-TOOLS` 日志/规则/Zmodem/导入/锁定单元；`UT-SEC` 脱敏/路径/凭据抽象单元；`IT-SSH` 真实 SSH 夹具集成；`IT-SESSION-CLI` CLI 黑盒集成；`IT-OBS` 观察窗口集成；`IT-SFTP` SFTP 集成；`IT-TOOLS` 工具集成；`IT-GUI` 前端单测/E2E；`PERF-01..05` 性能基准；`SOAK-24H` 稳定性；`SEC` 安全清单；`COMPAT` 兼容性/安装矩阵；`MANUAL` 手工验收（12 §12.11）。
 - **维护规则**：任何需求新增/变更 → 先改 `docs/REQUIREMENTS.md` → 再改受影响设计文档与本节矩阵/各文档覆盖对照 → 实现后在此登记测试/验收证据链接或工单号 → CI `check-traceability.mjs` 必须通过；不得出现“需求 ID 无设计”或“无验证入口”。
@@ -38,7 +38,7 @@
 | --- | --- | --- | --- | --- |
 | GEN-01 | 产品定位：Windows 桌面 SSH 客户端 + Agent CLI + 只读观察窗口，共用会话内核 | 01 §1.1、§1.2、§1.6；05 §5.1；06 §6.1 | IT-SESSION-CLI / IT-OBS / IT-GUI 主链路；12 §12.9.3 UA-1/UA-2/UA-3；MANUAL | 完整版 |
 | GEN-02 | 仅支持 Windows x64（Win10 1909+/Win11），依赖 WebView2 与 ConPTY | 01 §1.2、§1.4；12 §12.5.1、§12.11 | COMPAT：Win10/Win11 干净 VM 安装运行；12 §12.11 系统矩阵 | 完整版 |
-| GEN-03 | 完整功能目标：全部需求 ID 最终覆盖，允许分期但不得永久降级 | 12 §12.9.3、§12.10；本矩阵 §追踪总述 | `check-traceability.mjs`：82/82；M4 全量回归；发布检查清单 12 §12.10 | 完整版 |
+| GEN-03 | 完整功能目标：全部需求 ID 最终覆盖，允许分期但不得永久降级 | 12 §12.9.3、§12.10；本矩阵 §追踪总述 | `check-traceability.mjs`：83/83；M4 全量回归；发布检查清单 12 §12.10 | 完整版 |
 | GEN-04 | 技术路线：Tauri 2 + React/TS/AntD/xterm.js + Rust(tokio/russh/russh-sftp/portable-pty/alacritty_terminal) + Named Pipe + SQLite + CredMan + NSIS/MSI | 01 §1.3、§1.4；02 §2.1；12 §12.5、§12.9.2 | 设计评审/依赖清单审查；CI 构建与安装包产物检查；`cargo audit`/前端审计 | 完整版 |
 
 ---
@@ -105,6 +105,7 @@
 | AUTH-07 | HTTP CONNECT 与 SOCKS4/SOCKS5 代理（含认证） | 03 §3.2.2；12 §12.7.3 | IT-SSH：测试 HTTP/SOCKS 代理夹具（含认证/远程 DNS）；UT-AUTH：代理 URL/配置校验 | M2 |
 | AUTH-08 | known_hosts 默认严格；未知 GUI 弹窗指纹确认、CLI 报错或 `--accept-new` 记录；密钥变化阻止告警；RSA/ECDSA/ED25519 SHA256 指纹 | 03 §3.3.1–§3.3.3；10 §10.4；05 §5.5、§5.6；12 §12.4.2 | UT-AUTH：解析/匹配/hashed/策略/指纹/revoked；IT-SSH：未知/匹配/变化/撤销/MITM 夹具；SEC：变化永不自动覆盖 | M0（管理 UI M2） |
 | AUTH-09 | 凭据仅存 Windows Credential Manager（DPAPI），不落 SQLite/日志/崩溃/命令行默认；CLI 密码来源与告警；脱敏；敏感内存清零 | 10 §10.3、§10.7；03 §3.4；02 §2.8；05 §5.4.1、§5.5 | UT-SEC：canary 扫描 SQLite/日志/错误 details/命令行构造；SEC §12.4.2 脱敏测试；IT-GUI 保存凭据/无感登录；IT-SESSION-CLI `--password` 告警 | M0–M1（持久化 M2） |
+| AUTH-10 | 非 root 会话认证区可选 `su`/`sudo su` 与可选 root 密码；连接后自动切换；密码仅 CredMan 引用、不回显/不落日志、内存清零；失败/超时提示且不重试；切换期间拒绝 run；配置面板紧凑加宽 | 03 §3.4.5；04 §4.4.3；08 §8.3.2–§8.3.3；10 §10.3.2、§10.7 | UT-SESSION：root 提示/失败文案/状态测试；IT-SSH：提示输出与密码输入路径；IT-GUI：非 root 显示/root 隐藏、别名凭据保存/清理、紧凑布局；UT-SEC：root 密码不出现在日志/回显 | M2 |
 
 ---
 
@@ -194,7 +195,7 @@
 
 ## 13. 设计与测试覆盖自检记录
 
-- **ID 完整性**：需求文档 82 条 = 本矩阵 82 条；按类别计数 4+14+8+6+9+8+11+5+3+7+7 = 82。
+- **ID 完整性**：需求文档 83 条 = 本矩阵 83 条；按类别计数 4+14+8+6+10+8+11+5+3+7+7 = 83。
 - **设计文档覆盖**：每条需求至少指向 01–12 中一个主章节 + 支撑章节；各设计文档末尾“需求覆盖对照”逐一列出对应需求 ID，可作为反向追踪入口。
 - **验证入口**：每条需求至少一个测试套件（12 §12.9.1）或验收条目（12 §12.9.3 / §12.11 / MANUAL）；尚需实施阶段补齐的仅是具体测试代码与证据，而非设计或验收标准。
 - **跨文档一致性**：操作/事件统一以 02 §2.4.3–§2.4.4、§2.6、§2.7.2 为准；路径与常量统一以 12 §12.6 为准；错误码统一以 12 §12.7 为准；认证字段统一以 02 §2.7.2 为准；新旧命名冲突已清理（`ui.window_opened`/`ui.session_move_window`/`session.attach`/`creds.*`/`auth.prompt`/`hostkey.confirm` 等；端口转发与打印已移出范围）。

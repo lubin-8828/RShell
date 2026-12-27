@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.9（2026-12-27，回填 TERM-05 粘贴字符数状态栏反馈与多行确认/右键/Ctrl+V/Shift+Insert 粘贴回归实测） |
-| 依据 | `docs/REQUIREMENTS.md`（M2：CLI-08 本地部分、AUTH-02..09、TERM-01..08、GUI-01..11、KEY-01..03）；`docs/design/02`、`03`、`04`、`07`、`08`、`10`、`12` |
+| 文档版本 | v1.10（2026-12-27，补充 AUTH-10 非 root 自动切换 root、root 密码凭据安全与配置面板加宽/紧凑行距回归实测） |
+| 依据 | `docs/REQUIREMENTS.md`（M2：CLI-08 本地部分、AUTH-02..10、TERM-01..08、GUI-01..11、KEY-01..03）；`docs/design/02`、`03`、`04`、`07`、`08`、`10`、`12` |
 | 被测版本 | workspace release 构建 + Tauri `custom-protocol` 内嵌前端（独立版，无 Vite）；最终安装包/便携包版本 0.1.0 |
 | 测试环境 | Windows x64（Rust 1.96.0、Node 24.14.0、WebView2）；远程 VM `test-host:22`（root；密码仅测试脚本内存读取 `<test-password-file>`，不打印/不落盘） |
 | 执行方式 | Rust 单元测试 + CLI/原始 Named Pipe JSON-RPC 调用 + WebView2 CDP 自动化（输入/点击/拖拽/截图）+ PowerShell 窗口消息 + SQLite/CredMan 检查 + 代码审查 |
-| 总体结论 | M2 核心功能 **通过**：主窗口布局与持久化（含会话树文件浏览器式层级呈现）（顶部 4 个管理菜单打开可拖动浮动工具窗口、无“最近连接”、底部工具面板不遮挡终端且可滚动）、会话管理器、已连接会话保存到会话树并按名称直连、多标签/独立窗口/标签分离、纯前端多窗格排列（垂直/水平/瓷砖/合并所有排列）、同步输入与批量发送、跨窗口拖拽会话与拖出桌面（含唯一标签自动关闭来源窗口）、非活动页签后台输出淡蓝感叹号徽标、用户会话与认证模态、本地 PowerShell/cmd 终端（主窗口 primary 启动默认自动打开 PowerShell）、主题与中英切换、托盘/退出归属、密钥/known_hosts/凭据管理、终端搜索/编码/外观配置均已实现并完成自动化或接口级验证；环境不可用项（WSL 发行版、系统级 IME/真实桌面剪贴板/多显示器/高 DPI）及网络代理/跳板/证书/agent 的 GUI 端到端复测列入第 8 节残余项；性能基准属 M4 |
+| 总体结论 | M2 核心功能 **通过**：主窗口布局与持久化（含会话树文件浏览器式层级呈现）（顶部 4 个管理菜单打开可拖动浮动工具窗口、无“最近连接”、底部工具面板不遮挡终端且可滚动）、会话管理器、已连接会话保存到会话树并按名称直连、多标签/独立窗口/标签分离、纯前端多窗格排列（垂直/水平/瓷砖/合并所有排列）、同步输入与批量发送、跨窗口拖拽会话与拖出桌面（含唯一标签自动关闭来源窗口）、非活动页签后台输出淡蓝感叹号徽标、用户会话与认证模态（SSH 非 root 可选配置 `su`/`sudo su` 与 root 密码并自动切换）、本地 PowerShell/cmd 终端（主窗口 primary 启动默认自动打开 PowerShell）、主题与中英切换、托盘/退出归属、密钥/known_hosts/凭据管理、终端搜索/编码/外观配置均已实现并完成自动化或接口级验证；环境不可用项（WSL 发行版、系统级 IME/真实桌面剪贴板/多显示器/高 DPI）及网络代理/跳板/证书/agent 的 GUI 端到端复测列入第 8 节残余项；性能基准属 M4 |
 
 ---
 
@@ -24,6 +24,7 @@
 | AUTH-07（代理 UI） | M2-E2E-11、M2-API-09 | HTTP/SOCKS4/5/代理认证字段；profile `proxy` 解析 |
 | AUTH-08（主机密钥 GUI） | M2-E2E-07、M2-E2E-12、M2-API-06 | 未知主机弹窗显示指纹/接受拒绝；known_hosts 保存/删除；变更阻断 |
 | AUTH-09（凭据安全） | M2-API-07、M2-E2E-10 | CredMan 绑定、SQLite 无明文、profile 副本不复制凭据引用、日志无敏感值 |
+| AUTH-10（非 root 切换 root 与面板紧凑化） | M2-API-10、M2-E2E-54、M2-UNIT-01/03 | 仅非 root SSH 档案显示“切换 root 方式（su/sudo su）”与“root 密码”；密码仅存 CredMan 并单次自动发送；提示符状态机超时/失败不重试；副本不复制 root 凭据引用；配置面板宽 960px、字段行距紧凑 |
 | TERM-01（终端完整性） | M2-E2E-20、M1 回归 | xterm 6 渲染、截图核对 ANSI/提示符/CJK；alt screen/滚动区域由 xterm 引擎保证 |
 | TERM-02（滚动缓冲与搜索） | M2-E2E-21、M2-E2E-22 | 回滚参数配置；Ctrl+F 搜索 1/2 计数、大小写/整词/正则选项与无结果 |
 | TERM-03（字体与配色） | M2-E2E-23、M2-API-02 | 6 套内置主题+自定义主题增删；字体/字号/行高/光标设置即时生效并持久化 |
@@ -52,7 +53,7 @@
 ## 2. 测试环境与资产
 
 - 程序：最终校验使用 `dist/RShell-0.1.0-win-x64/` 发布版（`rshelld.exe`、`rshell.exe`、`rshell-gui.exe`）或 `apps/gui/src-tauri/target/release/rshell-gui.exe`（`custom-protocol` 内嵌前端）；旧 debug 构建与 Vite dev server 不再作为验收路径。测试启动 GUI 前设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9224 --remote-allow-origins=*"`。
-- 前端：`npm run build --prefix apps/gui` 生成 `apps/gui/dist` 后由 Tauri build.rs 嵌入发布版。CDP 脚本 `/tmp/run924.mjs`（向 `127.0.0.1:9224` 的 page 执行 JS）、`/tmp/shot924.mjs`（截图到 `E:\tmp\gui924.png`）；旧 M1/M2 开发期脚本 `/tmp/run_js.mjs`、`/tmp/cdp_all.mjs`、`/tmp/cdp_type_at.mjs`、`/tmp/cdp_shot.mjs` 保留备查。
+- 前端：`npm run build --prefix apps/gui` 生成 `apps/gui/dist` 后由 Tauri build.rs 嵌入发布版。CDP 脚本 `/tmp/run924.mjs`（向 `127.0.0.1:9224` 的 page 执行 JS）、`/tmp/shot924.mjs`（截图到 `E:\tmp\gui924.png`）；2026-12-27 配置面板/root 切换回归使用 staged release 的 `E:\tmp\cdp_eval.mjs`（CDP 9234 任意 JS 脚本执行）与 `E:\tmp\shot9234.mjs`（截图）；旧 M1/M2 开发期脚本 `/tmp/run_js.mjs`、`/tmp/cdp_all.mjs`、`/tmp/cdp_type_at.mjs`、`/tmp/cdp_shot.mjs` 保留备查。
 - 测试 VM：`test-host` root，OS Linux/OpenSSH；另用 `test-host.nip.io` 触发未知主机密钥流程（同一 IP、不同 host 字符串）。VM 上会话为测试创建，测试结束清理。
 - 数据：`%LOCALAPPDATA%\RShell\config.db`、`keys\<id>.key`、`gui-state-main.json`（仅主窗口几何，观察窗口不读写）、`daemon.token`、`daemon.log`/`gui.log`；旧 `gui-state.json` 不再读写；测试使用独立测试 profile/文件夹，结束后删除；CredMan 目标前缀 `RShell/`。
 - 进程/窗口测试：PowerShell `Get-Process rshell-gui`、`CloseMainWindow()`、`PostMessage WM_SYSCOMMAND SC_MINIMIZE`；多窗口验证按 `Get-Process Id/StartTime` 与 CDP `startup_info.primary` 区分。
@@ -70,15 +71,15 @@
 
 ## 4. 单元测试（`cargo test --workspace`）
 
-执行结果：**36 个测试全部通过**（`rshell-types` 4、`rshell-config` 4、`rshell-core` 10、`rshell-proto` 4、`rshell-terminal` 14；doc-tests 0）；其中 `rshell-config` 含默认 default 文件夹迁移与保护测试 `default_folder_tests`，`rshell-core` 含 UTF-8 触发缓冲边界测试 `trigger_search_start_utf8_boundary`。
+执行结果：**47 个测试全部通过**（`rshell-types` 5、`rshell-config` 4、`rshell-core` 20、`rshell-proto` 4、`rshell-terminal` 14；doc-tests 0）；其中 `rshell-config` 含默认 default 文件夹迁移与保护测试 `default_folder_tests`，`rshell-core` 含 UTF-8 触发缓冲边界测试 `trigger_search_start_utf8_boundary`、7 项 `observer::tests`、4 项 `m3::tests`、9 项 `session::tests`（含 root 切换状态/提示检测/失败检测 3 项）。
 
 | 编号 | 测试/组 | 验证点 | 结果 |
 | --- | --- | --- | --- |
-| M2-UNIT-01 | `rshell-types` 4 项 | `SessionCreateParams` 默认尺寸/TTL/编码、错误信封序列化、ShellKind 往返、ExitReason/RunStatus 字符串 | PASS |
-| M2-UNIT-02 | `rshell-config` 3 项 | profile JSON 规范化/默认值、SQLite 迁移与 CRUD 基础、settings 合并/校验 | PASS |
-| M2-UNIT-03 | `rshell-core` 6 项 | profile 解析（凭据引用/跳板/代理）、请求参数校验、会话信息转换、权限辅助 | PASS |
+| M2-UNIT-01 | `rshell-types` 5 项 | `SessionCreateParams` 默认尺寸/TTL/编码、错误信封序列化、ShellKind 往返、ExitReason/RunStatus 字符串、`RootSwitchConfig` Debug 脱敏与序列化 | PASS |
+| M2-UNIT-02 | `rshell-config` 4 项 | profile JSON 规范化/默认值、SQLite 迁移与 CRUD 基础、settings 合并/校验、default 文件夹迁移保护 | PASS |
+| M2-UNIT-03 | `rshell-core` 20 项 | 请求参数校验、profile/会话处理、权限辅助、触发缓冲 UTF-8 边界、观察窗口协调状态机、root 切换配置/提示检测/失败检测 | PASS |
 | M2-UNIT-04 | `rshell-proto` 4 项 | IPC 帧编解码、token 常量时间比较、请求/事件结构序列化 | PASS |
-| M2-UNIT-05 | `rshell-terminal` 13 项 | OSC/ANSI 解析、影子终端光标/alt screen/滚动、DSR/CPR 自动回复、本地 cmd 行缓冲与 DSR 透传、快照 ANSI | PASS |
+| M2-UNIT-05 | `rshell-terminal` 14 项 | OSC/ANSI 解析、影子终端光标/alt screen/滚动、DSR/CPR 自动回复、本地 cmd 行缓冲与 DSR 透传、快照 ANSI | PASS |
 
 ---
 
@@ -95,6 +96,7 @@
 | M2-API-07 | `creds.set`（`profile/<id>/password` 等）→ `creds.list`/`creds.delete`；检查 `config.db` 中 profile 仅存引用键名；检查进程命令行与日志 | CredMan 保存成功；SQLite 无明文秘密；删除后引用保留则由 UI 清除；命令行/日志无密码 | PASS（CredMan 读写删接口实测；profile 副本不复制凭据引用；日志脱敏代码检查；GUI 自动登录/缺失提示见 M2-E2E-41） |
 | M2-API-08 | `config.profile.create` 传入 `advanced.proxy`/`jumpHops`/`useAgent`/`certPath`/`hostKeyPolicy`；`session.create`（gui）解析生成 `SshCreateParams` | 校验跳板≤8；代理类型 HTTP/SOCKS4/5；每跳独立凭据引用；profile 的 hostkey 策略默认 GuiConfirm；解析失败返回明确错误 | PASS（代码路径核对 + 参数校验；GUI 端到端网络代理/跳板见残余项） |
 | M2-API-09 | 权限矩阵：用 observer 连接调用 `config.*`/`keys.*`/`session.create(gui)`；用 CLI 调用 `keys.*`/`config.settings.set`；GUI 调用另一个连接的会话 `session.input` | 角色不匹配返回 `PERMISSION_DENIED`；observer 只能 `observer.subscribe/unsubscribe`、`ui.*` 窗口事件；CLI 不能写配置/密钥 | PASS（`ConfigOps::dispatch` 与 `KeysOps` 入口校验连接角色；经 observer/CDP 回归） |
+| M2-API-10 | root 切换配置校验与凭据生命周期：`config.profile.create/update` 保存 `auth.rootSwitchMethod` + `rootPasswordCredentialRef`；用户名 root 或本地类型强制忽略字段；非法 method/非本 profile ref 拒绝；更新移除方式或删除 profile 清理 root 凭据；`config.profile.duplicate` 保留方式、移除 root ref | 合法配置持久化且 `config.tree.get` 回读仅引用不存明文；root 用户/本地类型不写字段；`rootPasswordCredentialRef` 必须匹配 `profile/<id>/`；副本不带 root ref；清理旧 ref 对应 secret | PASS（2026-12-27 实测 profile aliyun 保存后回读 `rootSwitchMethod="sudo su"` 与 `rootPasswordCredentialRef=profile/<id>/root-password`，CredMan 中存在；副本 `aliyun 副本` auth 仅保留 `rootSwitchMethod` 无 ref，测试后已删副本；非法引用/用户名 root/local 清理分支代码核对） |
 
 ---
 
@@ -144,6 +146,7 @@
 | M2-E2E-10 | 保存密码凭据后重连免输入；删除凭据后重连 | 首次勾选保存写 CredMan（ref `profile/<id>/password`）；后续连接无密码提示自动登录；删除 CredMan 后触发 `auth.prompt` 且 `details.credential_missing=true`，提示输入；SQLite profile JSON 中无明文 | PASS（凭据 API 读写删与 profile 字段检查；自动登录/缺失提示 UI 代码路径核对；无明文日志/DB审查） |
 | M2-E2E-11 | 属性页高级：配置 HTTP/SOCKS4/5 代理与认证；添加两跳跳板机（host/port/user/各自认证）、上移下移删除；保存并连接 | 列表≤8 校验；保存持久化；解析传给 SSH handler 并按顺序建立链路；失败返回 PROXY_FAILED/CONNECT_FAILED 可读错误 | PASS（表单交互与保存/回读、参数传递代码核对；真实代理/两级跳板网络端到端列入残余项） |
 | M2-E2E-12 | known_hosts 变更/撤销分支：将 known_hosts 中该主机记录改为错误密钥（或连接同 host 不同端口伪造） | 主机密钥变化连接失败 `HOST_KEY_CHANGED` 并展示指纹差异，不自动信任；GUI 从 Hosts 页删除该条后重连重新弹未知确认；`@revoked` 拒绝 | PASS（接口/UI 删除后重新弹窗已验证；变更/撤销分支后端 M0 用例 + 代码核对） |
+| M2-E2E-54 | 编辑会话配置面板 root 切换与紧凑布局（AUTH-10）：（1）打开非 root SSH profile `aliyun`（fsp）配置面板，核对认证区“切换 root 方式（可选）”（选项 `su`/`sudo su`，可清空）与“root 密码（可选，留空保持不变）”；选择前密码框禁用，选择后启用；将用户名改为 `root` 时两项隐藏，改回 `fsp` 恢复；（2）选择 `sudo su` 并从测试密码文件读取 root 密码填入后保存，检查 `config.tree.get`：仅保存 `rootSwitchMethod` 与 `rootPasswordCredentialRef=profile/<id>/root-password`，SQLite/JSON/daemon.log 无明文，CredMan 存在该 ref；（3）连接 profile，观察终端自动输出 `sudo su`、`[sudo] password for root:`（密码无回显）、到达 `[root@... fsp]#`；输入 `echo ROOT_SWITCH_OK_$(id -u)` 输出 `ROOT_SWITCH_OK_0`；（4）复制 profile，核对副本保留 `rootSwitchMethod="sudo su"` 且不含 root 密码引用/普通密码引用；（5）测量 Modal 宽度 960px、`.form-grid-2/3` 紧凑间距与 `.ant-form-item` margin-bottom 10px，窗口高 1202px 下 footer 可见；核对 `cargo test` 中 root 切换配置/提示/失败单测、Debug 脱敏单测及 `su` 选项发送/失败分支代码路径 | 仅 SSH 且用户名非 root 显示两项；未选方式不切换且保存时清空方式/引用；root 密码只写 CredMan，profile 仅存引用；连接后自动切换 root 并执行 root 权限命令；密码不回显/不进广播/日志/`run` 捕获；副本不复制 root 凭据引用；切换期间 `run` 返回 `SESSION_BUSY`，失败单次提示不自动重试；面板宽 960px 且字段行距紧凑无溢出 | PASS（2026-12-27 staged release CDP 9234 实测：fsp 面板显示两项、`#rootPassword` 初始禁用，切 root 用户名隐藏；选择 `sudo su` 后填入 20 字符 root 密码，保存后回读 ref `profile/01a2b308-19f7-75b3-b7e6-b9a13bfa4618/root-password` 且 CredMan `exists=True`；扫描 `daemon.log`/`config.db`/`config.db-wal` 均无 root 密码明文；连接后终端实际显示 `[fsp@... ~]$ sudo su` → `[sudo] password for root:` → `[root@... fsp]#`，执行 `echo ROOT_SWITCH_OK_$(id -u)` 得 `ROOT_SWITCH_OK_0`；副本仅保留 `rootSwitchMethod`；Modal 宽 959.99px、form item 下边距 10px；随后已加 `style={{top:24}}` 使 footer 在 1202px 高视口内首屏可见，并已为 `RootSwitchConfig` 增加自定义 Debug 脱敏/`Drop` 清零及单测 `root_switch_config_redacts_debug`；最终安装版复测 Modal 宽 959.99px、顶部 24px、footerBottom 1164.79px < 1202px，且 `su` 与 `sudo su` 自动切换均执行 root 命令得到 uid 0，见 M4 执行记录） |
 
 ### 6.5 本地终端（GUI-05 / TERM-08 / CLI-08）
 
@@ -211,6 +214,7 @@
 | AUTH-04/05/06/07 | agent/cert/跳板/代理连接 | 跳板≤8、多轮每跳认证、SOCKS5 认证 | 握手失败/代理失败/跳板失败返回对应错误 | 凭据引用按 hop/profile 隔离 | M2-API-08、M2-E2E-11 |
 | AUTH-08 | known_hosts 匹配静默通过 | 未知主机、通配符/`[host]:port`/hashed/解析失败 | 密钥变化 `HOST_KEY_CHANGED`、撤销 `HOST_KEY_REVOKED`；拒绝不写入 | 默认 GUI 弹窗；STRICT/ACCEPT_NEW CLI 策略 | M2-E2E-07/12、M2-API-06 |
 | AUTH-09 | 保存/读取/删除 CredMan | 删除后重新提示；profile 复制不带凭据 | 凭据缺失 `credential_missing`；超长 `CREDENTIAL_TOO_LARGE` | SQLite/日志/命令行无明文；observer/CLI 不可写 | M2-API-07、M2-E2E-10/41 |
+| AUTH-10 | 非 root SSH 显示并保存 `su`/`sudo su` 与 root 密码；连接后自动发送、识别密码提示与 root 提示并完成切换；留空 root 密码时允许手输 | 用户名 root/本地类型隐藏两字段并清理；未选方式不切换；切换期间 `run` 返回 `SESSION_BUSY`；超时/失败单次提示不自动重试 | 密码错误/提示超时/未出现 root 提示输出失败通知；非法 method、非本 profile 凭据引用拒绝；CredMan 缺失/超长报错；清空方式或删除 profile 清理 root 凭据 | 密码仅 CredMan 与 IPC/会话内存（`Zeroizing` + 自动发送后清零），不回显/不广播/不写日志/不进 `run` 捕获，`RootSwitchConfig` Debug 脱敏；副本不复制 root ref | M2-API-10、M2-E2E-54、M2-UNIT-01/03 |
 | TERM-01 | ANSI/颜色/CJK/alt screen | 长行、组合字符、滚动 | 渲染错误不崩溃（错误边界） | 观察窗口只读渲染同引擎 | M2-E2E-20 |
 | TERM-02 | 搜索命中 1/2、上下跳 | 无结果 0/0、大小写/整词/正则、回滚 0 | 非法正则提示；搜索不修改协议/不改变只读 | 观察窗口也可本地搜索（M1 回归） | M2-E2E-21/22 |
 | TERM-03 | 主题/字体/字号/行高/粗体/光标切换持久化 | 自定义主题增删；6 套内置 | 非法主题数据/保存失败提示；字体不存在回退 | 全局与 profile 覆盖；各窗口独立应用 | M2-E2E-23、M2-API-02/03 |
@@ -248,6 +252,8 @@
 8. **会话树同级拖拽排序**：已实现文件夹/会话拖入目标文件夹移动与名称排序，`sortOrder` 字段持久化；同层拖拽精确插序未提供独立 UI（可用编辑对话框换文件夹/名称排序），列为后续体验项（不影响 GUI-02 核心验收功能）。
 9. **保存为会话异常分支**：本地/SSH 保存、未勾选/勾选保存密码、空白名校验、取消、按名称直连、profile 绑定标签按钮禁用均已实测；保存失败后删除新建 profile/CredMan 项的补偿回滚分支，以及外部私钥/缺失凭据 warning 分支为代码审查，未通过注入存储失败强制触发。
 10. **默认 PowerShell 环境分支**：主窗口启动自动创建、历史不恢复与附加窗口保持空白欢迎页均已实测；观察窗口排除、StrictMode 下幂等、PowerShell 不可用错误展示为代码路径核对，其中 Shell 缺失需替换系统环境才能强触发，保留到 M4 兼容性人工验收。
+11. **root 切换分支**：2026-12-27 在 staged release 验证 `sudo su` 自动切换、root 命令执行、凭据不落明文与副本不复制引用；最终安装版进一步端到端验证 `su` 自动切换（`Password:` → `[root@...]#`、`ROOT_SWITCH_SU_0`）与 `sudo su`（`ROOT_SWITCH_OK_0`）；root 密码错误、超时、未配置密码时手动输入及 `SESSION_BUSY` 拒绝由单元测试与代码路径覆盖，未在真实远端逐一构造失败场景。
+12. **root 切换面板首屏与最终安装版**：staged release 已实测字段显隐/保存/连接；最终安装版复测确认 Modal 顶部 24px、底部 1184.8px（footerBottom 1164.8 < 视口高 1202）首屏可见，字段下边距 10px，详见 M4 执行记录。
 
 ---
 
@@ -260,3 +266,4 @@
 - 2026-12-27 改版回归：新增 GUI-08 同步输入/批量发送、GUI-09 窗格排列与独立标题条、GUI-10 跨窗口拖拽会话/拖出桌面与 GUI-11 非活动页签后台输出徽标；修复跨窗口拖拽标题丢失（迁移会话 `SessionInfo` 名称保持）与分屏页签标题条徽标显示；`cargo fmt --all -- --check`、`npx tsc --noEmit`、`cargo test --workspace`（当时基线 36 passed；含观察窗口单测后当前 43 passed）与 `node scripts/check-traceability.mjs`（82/82 需求、82/82 矩阵、23 文档、120 链接）全部通过；安装版复测见 M4 执行记录。
 - 2026-12-27 单实例/退出回归：修复重复正常启动产生第二个主窗口/托盘图标并重复创建默认 PowerShell 报 `ALREADY_EXISTS` 的问题（primary 注册 `tauri-plugin-single-instance`，重复启动复用已有主窗口并在 setup 前退出）；修复菜单“文件 > 退出”/托盘“退出”在 `close_to_tray=true` 时退化为隐藏到托盘的问题（拆分关闭与退出请求）；结果见 M2-E2E-53 与 M4 执行记录；当前 `cargo test --workspace` 43 passed、`cargo fmt --all -- --check` 通过。
 - 2026-12-27 粘贴反馈回归：主窗口所有终端粘贴入口统一调用 `pasteToActive`；在底部状态栏显示“已粘贴 N 个字符”，2 秒后自动消失，连续粘贴覆盖旧提示并重置计时；单行直接粘贴、多行粘贴弹确认/取消；补齐 `clipboard-manager:allow-read-text` 授权，并新增 `TabTerminal.pasteText` 绕过模态确认后的焦点守卫，确保确认后的粘贴数据实际发送。结果见 M2-E2E-25 与 M4 执行记录；`npm run build --prefix apps/gui`、`node scripts/check-traceability.mjs` 通过。
+- 2026-12-27 root 切换与面板紧凑化回归：需求 v1.9 新增 AUTH-10；SSH 非 root profile 认证区新增可选“切换 root 方式”（`su`/`sudo su`）与“root 密码”，密码仅保存到 CredMan（`profile/<id>/root-password`），profile JSON 仅存引用；连接后由会话状态机自动发送切换命令、识别密码提示/自动发送一次并清零、识别 root `#` 提示完成切换，失败单次提示不自动重试；配置 Modal 宽 780→960px、Modal 顶部定位 24px、表单行距压缩（form item 下边距 10px）；副本不复制 root 凭据引用，清空方式/删除清理 root 凭据。结果见 M2-E2E-54、M2-API-10；`cargo test --workspace` 47 passed（types 5/config 4/core 20/proto 4/terminal 14）、`cargo fmt --all -- --check` 与前端 `tsc --noEmit`/`npm run build` 通过；`node scripts/check-traceability.mjs` 通过（83/83 需求、83/83 矩阵、23 文档）；最终发布与安装版复测见 M4 执行记录。

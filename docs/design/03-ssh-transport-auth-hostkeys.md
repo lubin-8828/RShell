@@ -1,7 +1,7 @@
 # 03 SSH 传输、认证与主机密钥
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：AUTH-01、AUTH-02、AUTH-03、AUTH-04、AUTH-05、AUTH-06、AUTH-07、AUTH-08、AUTH-09；支撑 SRV-01、SRV-05、SRV-06、NFR-03、NFR-06。
+> 覆盖需求：AUTH-01、AUTH-02、AUTH-03、AUTH-04、AUTH-05、AUTH-06、AUTH-07、AUTH-08、AUTH-09、AUTH-10；支撑 SRV-01、SRV-05、SRV-06、NFR-03、NFR-06。
 > 相关文档：[04 会话引擎](./04-session-engine.md)、[05 Agent CLI](./05-agent-cli.md)、[06 观察窗口](./06-agent-observer-window.md)、[09 SFTP 文件管理](./09-sftp.md)、[10 凭据与安全](./10-profiles-keys-credentials-lock.md)
 
 ---
@@ -181,6 +181,14 @@ pub enum AuthMethod {
 - 用户取消（GUI 关闭对话框/CLI Ctrl-C）→ 断开连接并清理已创建的跳板通道，不创建会话。
 - 认证失败后连接立即断开；不进行自动重试/自动重连（防止被服务器锁定或暴力尝试）。
 
+### 3.4.5 非 root 会话自动切换 root（AUTH-10）
+
+- 配置入口：`SshCreateParams.root_switch`（`RootSwitchConfig { method: "su" | "sudo su", password?: String }`）仅对 SSH 且用户名非 `root` 的会话生效；`rshell-core` 取走该配置并随 `SpawnParams.root_switch` 传给 `SessionActor`，`SshConnectRequest` 不感知此配置。profile 通过 `auth.rootSwitchMethod` 与 `auth.rootPasswordCredentialRef` 保存配置，密码本身只存在 Credential Manager（`profile/<id>/root-password`，见文档 10）。
+- 启动流程：认证成功、交互 shell 建立并出现初始提示符（`looks_like_shell_prompt`：去尾部空白后非空、≤256 字符、非 `^C/^D/^Z`、最后一个字符为 `#`/`$`/`%`/`>`）后，等待初始提示符最多 20s，随后向传输通道直接写入 `su\r` 或 `sudo su\r`；等待 shell 提示符/密码提示超时为 30s。等待在用户会话终端画面与控制流中如实回显，但自动输入的 root 密码不进入终端回显、广播、日志或 `run` 捕获。
+- 密码输入：屏幕最后非空行为密码提示（以 `:` 或 `：` 结尾，且包含 `password`（ASCII 忽略大小写）或 `密码`/`口令`，≤256 字符）。若配置了 root 密码，自动向传输通道写一次 `password + "\r"`，随即释放并清零内存中的密码（`Zeroizing<String>`），等待 root 提示符最多 15s；若未配置 root 密码，则保持等待并允许用户在终端手动输入密码，手动等待超时 120s。
+- 成功与失败判定：屏幕最后非空行是 root 提示符（`looks_like_shell_prompt` 且以 `#` 结尾）即成功，清除切换状态并恢复正常输入/TTL/`run`。非初始等待阶段若最近 4 行出现认证/权限错误文案（`authentication failure`、`incorrect password`、`sorry, try again`、`认证失败`、`密码错误`、`密码不正确`、`验证失败`、`口令错误`；`command not found`、`not permitted`、`not in the sudoers`、`no password`、`permission denied`、`su: `、`sudo: `、`不允许`、`无权限`）或超时则失败；**不自动重试**，在终端输出系统提示 `[RSHELL] 自动切换 root 失败：<原因>（可手动执行 su 或 sudo su）`，用户可手动完成切换。
+- 资源与安全：等待切换期间 `run.exec`/`run.start` 返回 `SESSION_BUSY`（`details.switching_root = true`），TTL 暂停，切换 deadline 纳入会话事件循环；终止会话立即丢弃并清零切换状态。root 密码不写入 SQLite/日志/错误信息，自动输入路径不经过终端广播或 `run` 输出捕获。
+
 ## 3.5 连接失败分类与错误映射
 
 | 失败阶段 | 错误码 | 说明 |
@@ -242,6 +250,7 @@ pub async fn connect(req: SshConnectRequest) -> Result<SshConnection, SshError>;
 | AUTH-07 | 3.2.2（HTTP CONNECT、SOCKS4/4a、SOCKS5 含认证、remote DNS） |
 | AUTH-08 | 3.3（严格默认、未知确认、变化阻止、SHA256 指纹、跳板逐跳校验） |
 | AUTH-09 | 3.2.2、3.3.2、3.4.1、3.4.3、文档 10（凭据来源、日志脱敏、内存清零、校验先于认证） |
+| AUTH-10 | 3.4.5、08 §8.3.3、10 §10.3.2（非 root 自动切换 root、密码仅 CredMan 引用与内存零化、失败不回显不重试） |
 | SRV-05/06 | 3.2.3、3.5、3.6（断线/失败清理与错误语义） |
 | NFR-03/06 | 3.2.2、3.3、3.4、3.7（安全策略、可单测边界与集成测试矩阵） |
 
@@ -251,3 +260,4 @@ pub async fn connect(req: SshConnectRequest) -> Result<SshConnection, SshError>;
 - **集成**（CI 使用 `russh` 启动本地测试 SSH 服务器夹具，证书/跳板/代理用本地多实例）：
   - 密码成功/失败、keyboard-interactive 两轮 OTP（GUI 令牌通道与 CLI `--stdin-answers`）、未知主机严格/接受、主机密钥变化阻止、跳板两级 + 每跳主机密钥、HTTP CONNECT/SOCKS5 带认证、SFTP 经跳板打开。
   - 真实 OpenSSH 服务器（Windows OpenSSH/容器）冒烟测试：交互 shell、exec 退出码、PTY resize、keepalive 超时断线。
+  - root 切换：模拟 shell 提示符+密码提示+root 提示符的输出序列，验证 `su`/`sudo su` 自动发送、已保存密码仅发送一次且不进回显/捕获、错误密码/权限不足/超时输出 `[RSHELL]` 失败提示且不重试、无保存密码时允许手动输入并成功、切换期间 `run.*` 返回 `SESSION_BUSY`、TTL 暂停；真实 OpenSSH 用非 root 账号验证 `su` 与 `sudo su` 两条路径。

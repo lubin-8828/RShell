@@ -1,7 +1,7 @@
 # 04 会话引擎、Shell 交互与 run 语义
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：SRV-02、SRV-03、SRV-04、SRV-05、SRV-06、CLI-03、CLI-04、CLI-05、CLI-06、CLI-07、CLI-08（会话与本地 shell 部分）、OBS-02、OBS-05、OBS-07、OBS-08；支撑 NFR-01、NFR-02、NFR-06。
+> 覆盖需求：SRV-02、SRV-03、SRV-04、SRV-05、SRV-06、CLI-03、CLI-04、CLI-05、CLI-06、CLI-07、CLI-08（会话与本地 shell 部分）、OBS-02、OBS-05、OBS-07、OBS-08；支撑 AUTH-10（连接后 root 切换期间会话 busy/TTL 行为）、NFR-01、NFR-02、NFR-06。
 > 相关文档：[02 IPC 协议](./02-ipc-protocol-and-security.md)、[03 SSH 传输与认证](./03-ssh-transport-auth-hostkeys.md)、[05 Agent CLI](./05-agent-cli.md)、[06 观察窗口](./06-agent-observer-window.md)、[07 终端与渲染](./07-terminal-and-rendering.md)、[11 终端工具与工作区](./11-terminal-tools.md)
 
 ---
@@ -153,6 +153,14 @@ enum CommandState {
 - **命令崩溃/退出 shell**：命令执行 `exit`/导致 shell 退出时不会有 `D` 标记，输出泵见 EOF → 会话进入 Disconnecting，进行中的 run 以 `status:"closed"` 完成并返回已捕获输出（`exit_code` 可为 null），随后 `session.closed` 携带可取得的 `exit_code`（若有）。
 - **安全**：nonce 使用 `rand::rngs::OsRng` 生成，非密钥但防碰撞；标记内容只含退出码与 cwd，避免夹带敏感路径时泄露到日志（cwd 属会话元数据，不出现在 daemon 日志）。
 
+### 4.4.3 建立后 root 切换（AUTH-10）
+
+- `SessionActor` 对带 `root_switch` 的 SSH 会话（仅非 root 用户名；本地会话与 root 用户忽略）执行一次性状态机，阶段为 `AwaitShellPrompt → AwaitPasswordPrompt → AwaitRootPrompt`；在每次终端输出经过解码/过滤并写入影子终端后调用 `advance_root_switch` 读取屏幕最后非空行，不依赖提示符置信度。`run()` 对初始 pending 输出同样走该路径。
+- 状态机与检测规则、超时（初始提示符 20s、等待提示符 30s、自动密码后等待 root 提示符 15s、手输密码等待 120s）、失败文案与安全约束见 03 §3.4.5。切换状态持有 root 密码的 `Zeroizing<String>`；自动发送一次后立即置空释放，`terminate` 时亦清空；自动发送直接调用传输通道写入，不进入终端回显/广播/日志/`run` 捕获。
+- 失败通过 `emit_system_notice` 在会话终端写入并广播 `[RSHELL] 自动切换 root 失败：<原因>（可手动执行 su 或 sudo su）`（同时写会话日志若启用，内容不含敏感信息），随后允许会话继续；不自动重试。
+- 切换期间 `root_switch.is_some()` 使 `is_busy()` 为真、`is_ttl_paused()` 为真（TTL 暂停），`next_deadline()` 纳入切换 deadline；`run.exec`/`run.start` 返回 `SESSION_BUSY` 且 `details.switching_root = true`；GUI 键盘输入与 `session.input` 不被阻断，以支持未保存密码时手动输入。
+- 测试要点（单测）：root 提示符/密码提示识别、失败文案识别（认证失败/权限不足/非错误文本不误判）、已保存密码只发送一次、无密码时等待手动输入后成功、超时状态与 `SESSION_BUSY` 细节、终止清空。
+
 ## 4.5 `run` 执行语义
 
 ### 4.5.1 执行流程（`run.exec` / `run.start`）
@@ -277,11 +285,12 @@ terminate(reason, exit_code?):
 | OBS-05 | 4.7 观察操作不刷新 TTL、4.8.3 关订阅不影响会话、02 协议 |
 | OBS-07 | 4.3 seq 与快照基准、02 第 2.5.1 节快照续流、文档 06 实现 |
 | OBS-08 | 4.2/4.7/4.8.3 会话结束即移除并释放全部缓冲、不提供历史接口 |
+| AUTH-10 | 4.4.3（建立后 root 切换状态机、busy/TTL/deadline、系统失败提示）；协议与凭据见 03 §3.4.5、10 §10.3.2 |
 | NFR-01/02/06 | 4.3 合批与不阻塞、4.8 资源与错误语义、4.10 测试要点 |
 
 ## 4.11 测试要点
 
-- **单元**：ShellTracker 状态转换（标记先到/迟到/错 nonce/无提示符）、run 包装器转义（含引号、`&&`、多行、末尾分号、空命令）、退出码解析（0/1/127/255/PowerShell 无 LASTEXITCODE/cmd `%errorlevel%`）、捕获清洗（`\r` 覆盖、ANSI 剔除、尾部截断标记）、TTL 时钟与 `busy` 暂停、RunRecord 淘汰。
+- **单元**：ShellTracker 状态转换（标记先到/迟到/错 nonce/无提示符）、run 包装器转义（含引号、`&&`、多行、末尾分号、空命令）、退出码解析（0/1/127/255/PowerShell 无 LASTEXITCODE/cmd `%errorlevel%`）、捕获清洗（`\r` 覆盖、ANSI 剔除、尾部截断标记）、TTL 时钟与 `busy` 暂停、RunRecord 淘汰；root 切换提示符/密码提示/失败文案识别与发送次数/无密码手动路径测试（03 §3.4.5）。
 - **集成**（本地/容器 SSH 服务器 + 每种 shell 夹具）：
   - 创建→run 普通命令/非零退出码/多行输出/大输出截断/超时后仍在执行→signal 中断→再次 run；CLI 退出后会话存活，另一 CLI 复用执行。
   - bash/zsh/sh/PowerShell/cmd 各跑通 exit code、cwd 变化、交互程序（top/sudo 模拟/REPL）用 input+wait+capture+signal 操作。

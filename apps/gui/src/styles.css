@@ -611,6 +611,10 @@ body.tab-dragging, body.tab-dragging * { cursor: default !important; user-select
 .main-light .main-context-sep { background: #e2e8f0; }
 .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .form-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 12px; }
+.profile-modal .ant-form-item { margin-bottom: 10px; }
+.profile-modal .ant-form-item-label { padding-bottom: 2px; }
+.profile-modal .ant-form-item-label > label { height: 22px; }
+.profile-modal .ant-divider { margin: 4px 0 10px; }
 .jump-hop-row { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 2px; }
 .jump-hop-row .ant-form-item { margin-bottom: 6px; }
 .modal-info-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; flex-wrap: wrap; }

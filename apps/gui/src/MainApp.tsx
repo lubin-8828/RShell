@@ -407,6 +407,8 @@ function profileToForm(p: any, settings: Record<string, any>): any {
     savePassword: true,
     passphrase: "",
     savePassphrase: true,
+    rootSwitchMethod: auth.rootSwitchMethod || undefined,
+    rootPassword: "",
     encoding: term.encoding || settings["terminal.default_encoding"] || "utf-8",
     appearanceTheme: term.theme || "inherit",
     appearanceFontSize: term.fontSize || undefined,
@@ -609,6 +611,8 @@ export default function MainApp() {
   const profileKind = Form.useWatch("kind", profileForm);
   const profileMethods = Form.useWatch("methods", profileForm);
   const profileProxyKind = Form.useWatch("proxyKind", profileForm);
+  const profileUser = Form.useWatch("user", profileForm);
+  const profileRootSwitchMethod = Form.useWatch("rootSwitchMethod", profileForm);
   const [folderModal, setFolderModal] = useState<{ mode: "create" | "rename"; id?: string; parentId?: string | null; name: string } | null>(null);
   const [keyGenOpen, setKeyGenOpen] = useState(false);
   const [keyGenForm] = Form.useForm();
@@ -1910,6 +1914,11 @@ export default function MainApp() {
       const editing = profileEditing;
       const existingId: string | undefined = editing?.id;
       const kind = v.kind || "ssh";
+      const nonRootUser = kind === "ssh" && String(v.user || "").trim() !== "root";
+      const rootSwitchMethod =
+        nonRootUser && (v.rootSwitchMethod === "su" || v.rootSwitchMethod === "sudo su")
+          ? v.rootSwitchMethod
+          : undefined;
       const base: any = {
         name: String(v.name || "").trim(),
         kind,
@@ -1946,6 +1955,12 @@ export default function MainApp() {
         const oldAuth = editing?.auth || {};
         if (oldAuth.passwordCredentialRef && v.savePassword !== false) auth.passwordCredentialRef = oldAuth.passwordCredentialRef;
         if (oldAuth.passphraseCredentialRef && v.savePassphrase !== false) auth.passphraseCredentialRef = oldAuth.passphraseCredentialRef;
+        if (rootSwitchMethod) {
+          auth.rootSwitchMethod = rootSwitchMethod;
+          if (oldAuth.rootPasswordCredentialRef) {
+            auth.rootPasswordCredentialRef = oldAuth.rootPasswordCredentialRef;
+          }
+        }
         base.auth = auth;
         const term: any = { encoding: v.encoding || "utf-8" };
         if (v.appearanceTheme && v.appearanceTheme !== "inherit") term.theme = v.appearanceTheme;
@@ -2009,6 +2024,12 @@ export default function MainApp() {
         } else if (v.savePassword === false && authPatch.passwordCredentialRef) {
           await ipcRequest("creds.delete", { ref: authPatch.passwordCredentialRef }).catch(() => {});
           delete authPatch.passwordCredentialRef;
+          authChanged = true;
+        }
+        if (rootSwitchMethod && v.rootPassword) {
+          const ref = `profile/${id}/root-password`;
+          await ipcRequest("creds.set", { ref, secret: v.rootPassword });
+          authPatch.rootPasswordCredentialRef = ref;
           authChanged = true;
         }
         if (v.passphrase) {
@@ -4366,7 +4387,9 @@ export default function MainApp() {
         <Modal
           open={profileOpen}
           title={profileEditing?.id ? t("编辑会话配置", "Edit Profile") : t("新建会话配置", "New Profile")}
-          width={780}
+          width={960}
+          style={{ top: 24 }}
+          className="profile-modal"
           onCancel={() => setProfileOpen(false)}
           onOk={() => void submitProfile()}
           okText={t("保存", "Save")}
@@ -4459,6 +4482,27 @@ export default function MainApp() {
                     <Checkbox />
                   </Form.Item>
                 </div>
+                {String(profileUser || "").trim() !== "root" && (
+                  <div className="form-grid-2">
+                    <Form.Item name="rootSwitchMethod" label={t("切换 root 方式（可选）", "Switch to root (optional)")}>
+                      <Select
+                        allowClear
+                        placeholder={t("不切换", "Do not switch")}
+                        options={[
+                          { value: "su", label: "su" },
+                          { value: "sudo su", label: "sudo su" },
+                        ]}
+                      />
+                    </Form.Item>
+                    <Form.Item name="rootPassword" label={t("root 密码（可选，留空保持不变）", "Root password (optional, leave blank to keep)")}>
+                      <Input.Password
+                        autoComplete="off"
+                        disabled={!profileRootSwitchMethod}
+                        placeholder={profileRootSwitchMethod ? t("留空保持已保存密码", "Leave blank to keep saved password") : t("请先选择切换方式", "Select a method first")}
+                      />
+                    </Form.Item>
+                  </div>
+                )}
 
                 <Divider titlePlacement="start" style={{ margin: "4px 0 10px" }}>{t("终端与外观", "Terminal & Appearance")}</Divider>
                 <div className="form-grid-3">

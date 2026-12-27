@@ -776,6 +776,7 @@ impl ConfigStore {
             if let Some(auth) = obj.get_mut("auth").and_then(|v| v.as_object_mut()) {
                 auth.remove("passwordCredentialRef");
                 auth.remove("passphraseCredentialRef");
+                auth.remove("rootPasswordCredentialRef");
             }
         }
         let base_name = format!("{} 副本", current.name);

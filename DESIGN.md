@@ -10,8 +10,8 @@
 
 | 文档 | 内容 | 一句话说明 |
 | --- | --- | --- |
-| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 需求权威基线 v1.8（82 条，GEN/CLI/OBS/SRV/AUTH/TERM/GUI/SFTP/KEY/TOOL/NFR） | 所有设计/实现/测试的验收依据 |
-| [docs/design/00-requirements-traceability.md](docs/design/00-requirements-traceability.md) | 需求追踪矩阵 | 82 条需求 ↔ 设计章节 ↔ 测试/验收（82/82 全覆盖） |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 需求权威基线 v1.9（83 条，GEN/CLI/OBS/SRV/AUTH/TERM/GUI/SFTP/KEY/TOOL/NFR） | 所有设计/实现/测试的验收依据 |
+| [docs/design/00-requirements-traceability.md](docs/design/00-requirements-traceability.md) | 需求追踪矩阵 | 83 条需求 ↔ 设计章节 ↔ 测试/验收（83/83 全覆盖） |
 | [docs/design/01-architecture-and-daemon.md](docs/design/01-architecture-and-daemon.md) | 架构总览与后台服务 | 进程架构、Cargo workspace、`rshelld` 生命周期、并发模型、会话权限 |
 | [docs/design/02-ipc-protocol-and-security.md](docs/design/02-ipc-protocol-and-security.md) | IPC 协议、角色与安全 | Named Pipe、JSONL 信封/操作/事件、权限矩阵、认证字段规范、安全约束 |
 | [docs/design/03-ssh-transport-auth-hostkeys.md](docs/design/03-ssh-transport-auth-hostkeys.md) | SSH 传输、认证与主机密钥 | russh 连接链、代理/跳板、认证编排、known_hosts 校验策略 |
@@ -25,7 +25,7 @@
 | [docs/design/11-terminal-tools.md](docs/design/11-terminal-tools.md) | 终端工具、会话导入与日志 | 会话底部快速命令栏、高亮、触发规则、Zmodem、Xshell 导入、会话日志 |
 | [docs/design/12-packaging-nfr-testing.md](docs/design/12-packaging-nfr-testing.md) | 非功能、打包发布与测试验收 | 性能/稳定性/安全、NSIS/MSI 安装卸载、路径/常量、错误码总表、测试/CI/验收 |
 
-**当前阶段**：M0–M4 已实现并交付（Rust workspace + Tauri GUI + NSIS 安装包），需求 82/82 覆盖、设计文档与追踪矩阵已通过 `scripts/check-traceability.mjs` 校验；后续修改必须继续遵循“先改设计再改代码”的约束，实现状态见第 9.1 节。
+**当前阶段**：M0–M4 已实现并交付（Rust workspace + Tauri GUI + NSIS 安装包），需求 83/83 覆盖、设计文档与追踪矩阵已通过 `scripts/check-traceability.mjs` 校验；后续修改必须继续遵循“先改设计再改代码”的约束，实现状态见第 9.1 节。
 
 ---
 
@@ -51,7 +51,7 @@ RShell 是运行在 Windows x64 上的桌面 SSH 客户端（对标 Xshell 8 的
 
 ### 1.2 范围与里程碑
 
-- 需求基线 82 条全部属于最终验收范围（GEN-03）：允许按 M0–M4 分期，但不得把任何需求永久降级为“不支持”。
+- 需求基线 83 条全部属于最终验收范围（GEN-03）：允许按 M0–M4 分期，但不得把任何需求永久降级为“不支持”。
 - M0：后台服务/协议/会话内核（SSH+PTY+影子终端+多 Shell）/CLI 无头链路；
 - M1：Agent 观察窗口全链路；
 - M2：用户侧 Xshell 主体（主窗口/会话树/认证/多标签/终端/主题/本地终端/密钥）；
@@ -71,7 +71,7 @@ RShell/
 ├── skills/
 │   └── rshell/SKILL.md             # 面向 Agent 的 RShell CLI/观察窗口权威使用说明（随安装器部署）
 ├── docs/
-│   ├── REQUIREMENTS.md             # 需求基线与验收（82 条）
+│   ├── REQUIREMENTS.md             # 需求基线与验收（83 条）
 │   ├── tests/                      # M0–M4 里程碑测试用例与执行记录
 │   └── design/                     # 树状拆分设计文档集
 │       ├── 00-requirements-traceability.md
@@ -362,7 +362,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -V
 
 ### 9.3 文档维护
 
-- 文档校验脚本 `scripts/check-traceability.mjs` 必须通过：校验 82 个需求 ID 在 REQUIREMENTS 与 00 矩阵一一对应、矩阵每行有设计与验证列、全部 Markdown 相对链接文件存在。新增/变更需求/设计/错误码后同步运行。
+- 文档校验脚本 `scripts/check-traceability.mjs` 必须通过：校验 83 个需求 ID 在 REQUIREMENTS 与 00 矩阵一一对应、矩阵每行有设计与验证列、全部 Markdown 相对链接文件存在。新增/变更需求/设计/错误码后同步运行。
 - 设计/实现/测试的变更顺序：需求（REQUIREMENTS）→ 设计（DESIGN.md + 子文档）→ 追踪矩阵（00）→ 代码 → 测试/验收记录（回写 00 或各文档测试章节）。禁止先改代码后补文档。
 
 ---
@@ -378,7 +378,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -V
 | 5 | 性能与稳定性：PERF-01..05 达标（回显 p95≤50ms、吞吐≥5MB/s、快照≤500ms、IPC p95≤50ms、10 会话 RSS≤150MB）；慢观察者/畸形 IPC/单会话洪泛不拖垮其他会话或 daemon；SOAK-24H 通过 | 12 §12.2/§12.3；00 NFR-01/02 |
 | 6 | 安全：跨用户管道连接失败、错误 token 拒绝、权限矩阵全项通过、SQLite/日志/错误无 canary 秘密、主机密钥未知/变化/撤销正确、Tauri 无远程内容/CSP 生效、锁屏与 Agent/CLI 继续运行 | 12 §12.4；02 §2.8；10 §10.7 |
 | 7 | 错误与诊断：CLI 稳定退出码与 `--json` 纯净错误对象、错误含可操作建议、daemon/gui 日志轮转且无敏感信息、常见故障可凭错误码/日志定位 | 12 §12.7/§12.8；05 §5.7/§5.8 |
-| 8 | 文档/追踪闭环：`node scripts/check-traceability.mjs` 通过，82/82 需求 ID 在设计/追踪矩阵中有映射与测试/验收入口，全部相对链接有效，无旧操作名/旧路径 | 00 矩阵；12 §12.9 |
+| 8 | 文档/追踪闭环：`node scripts/check-traceability.mjs` 通过，83/83 需求 ID 在设计/追踪矩阵中有映射与测试/验收入口，全部相对链接有效，无旧操作名/旧路径 | 00 矩阵；12 §12.9 |
 
 ---
 
@@ -400,6 +400,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -V
 - **先文档后代码**：任何功能新增/修改/缺陷修复涉及行为/接口/数据结构/错误码/UI/测试契约变化时，**必须先修改设计文档并保证逻辑自洽**（命名、数据结构、流程、接口、权限矩阵前后一致无矛盾），再修改代码；禁止先写代码后补文档。
 - **代码与文档一致**：开发/修改完成后必须核对代码与设计文档；不一致时以设计文档为准修改代码；若发现设计文档本身有误，应先在设计文档中修正设计并说明原因，再同步代码。
 - **树状拆分与双向导航**：本文件是根文档，保留概述/全局约定/核心决策/导航索引；模块细节在 `docs/design/` 子文档（01–12），每个子文档顶部链接回 `../../DESIGN.md` 并列出相关文档；根文档索引全部子文档与一句话职责。后续继续膨胀时按同规则向更深层拆分（`docs/design/<module>/<sub>.md`），并更新导航与索引。
-- **需求追踪闭环**：任何需求/设计/错误码/操作变更必须同步更新 `docs/design/00-requirements-traceability.md`（保持 82 条一一映射与验证入口）、各文档“需求覆盖对照”及 `scripts/check-traceability.mjs` 校验通过；新增需求/错误码先改 REQUIREMENTS/12 §12.7 和 02，再实现。实现完成后在追踪矩阵/测试章节登记实际测试文件/用例/证据。
+- **需求追踪闭环**：任何需求/设计/错误码/操作变更必须同步更新 `docs/design/00-requirements-traceability.md`（保持 83 条一一映射与验证入口）、各文档“需求覆盖对照”及 `scripts/check-traceability.mjs` 校验通过；新增需求/错误码先改 REQUIREMENTS/12 §12.7 和 02，再实现。实现完成后在追踪矩阵/测试章节登记实际测试文件/用例/证据。
 - **共享约定不可擅自变更**：第 3 节命名约定、路径/凭据键、协议字段/错误码、权限矩阵、常量上限只能按上述顺序修订文档后改动；各文档有冲突时以 `docs/REQUIREMENTS.md` + 02 协议规范 + 12 常量/错误码总表为准并回写修正所有引用。
 - **验证要求**：文档改动后运行 `node scripts/check-traceability.mjs`（ID 完整性/追踪缺项/相对链接/旧命名检查）；代码阶段每次提交运行 12 §12.9.2 验证门禁（Rust fmt/clippy/test + 前端 `npm run --prefix apps/gui build`（含 tsc --noEmit）+ 文档校验），相关需求测试证据回写追踪矩阵；任何需求不得以“不支持/后续再说”永久降级（GEN-03）。

@@ -340,6 +340,31 @@ pub struct JumpHop {
     pub use_agent: bool,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct RootSwitchConfig {
+    /// `su` or `sudo su`
+    pub method: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for RootSwitchConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RootSwitchConfig")
+            .field("method", &self.method)
+            .field("password", &self.password.as_ref().map(|_| "***"))
+            .finish()
+    }
+}
+
+impl Drop for RootSwitchConfig {
+    fn drop(&mut self) {
+        if let Some(password) = self.password.as_mut() {
+            zeroize::Zeroize::zeroize(password);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SshCreateParams {
     pub host: String,
@@ -366,6 +391,8 @@ pub struct SshCreateParams {
     pub keepalive_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_switch: Option<RootSwitchConfig>,
 }
 
 fn default_port() -> u16 {
@@ -625,5 +652,18 @@ mod tests {
         assert_eq!(ExitReason::IdleTimeout.as_str(), "idle_timeout");
         assert_eq!(ExitReason::GuiDisconnected.as_str(), "gui_disconnected");
         assert_eq!(RunStatus::Timeout.as_str(), "timeout");
+    }
+
+    #[test]
+    fn root_switch_config_redacts_debug() {
+        let cfg = RootSwitchConfig {
+            method: "sudo su".into(),
+            password: Some("canary-root-secret".into()),
+        };
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains("canary-root-secret"));
+        assert!(dbg.contains("***"));
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains("canary-root-secret"));
     }
 }

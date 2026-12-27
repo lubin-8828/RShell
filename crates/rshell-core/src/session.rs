@@ -21,6 +21,7 @@ use russh::ChannelMsg;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{sleep_until, Instant};
+use zeroize::Zeroizing;
 
 use crate::{Core, SubscriberSink};
 
@@ -39,6 +40,45 @@ pub const MIN_TIMEOUT_MS: u64 = 100;
 pub const MAX_TIMEOUT_MS: u64 = 86_400_000;
 pub const PATTERN_WINDOW: usize = 64 * 1024;
 pub const MAX_COMMAND_BYTES: usize = 1024 * 1024;
+
+const ROOT_SWITCH_SHELL_TIMEOUT: Duration = Duration::from_secs(20);
+const ROOT_SWITCH_PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+const ROOT_SWITCH_PASSWORD_TIMEOUT: Duration = Duration::from_secs(15);
+const ROOT_SWITCH_MANUAL_PASSWORD_TIMEOUT: Duration = Duration::from_secs(120);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RootSwitchPhase {
+    AwaitShellPrompt,
+    AwaitPasswordPrompt,
+    AwaitRootPrompt,
+}
+
+struct RootSwitchState {
+    method: String,
+    password: Option<Zeroizing<String>>,
+    phase: RootSwitchPhase,
+    deadline: Instant,
+}
+
+impl RootSwitchState {
+    fn from_config(mut cfg: rshell_types::RootSwitchConfig) -> Option<Self> {
+        let method = cfg.method.trim().to_string();
+        if !matches!(method.as_str(), "su" | "sudo su") {
+            return None;
+        }
+        let password = cfg
+            .password
+            .take()
+            .filter(|p| !p.is_empty())
+            .map(Zeroizing::new);
+        Some(Self {
+            method,
+            password,
+            phase: RootSwitchPhase::AwaitShellPrompt,
+            deadline: Instant::now() + ROOT_SWITCH_SHELL_TIMEOUT,
+        })
+    }
+}
 
 pub(crate) enum SessionCmd {
     Request {
@@ -201,6 +241,8 @@ impl SessionMeta {
 
 enum TransportCmd {
     Write(Vec<u8>),
+    /// 敏感内容（如自动切换 root 的密码）：写入后由 `Zeroizing` 清零。
+    WriteSecret(Zeroizing<Vec<u8>>),
     Resize(u16, u16),
     Close,
 }
@@ -641,6 +683,7 @@ struct SessionActor {
     /// and finish the run with exit code 130.
     interrupt_fallback: Option<(String, Instant)>,
     prompt_before_run: Option<String>,
+    root_switch: Option<RootSwitchState>,
 }
 
 pub(crate) struct SpawnParams {
@@ -656,6 +699,7 @@ pub(crate) struct SpawnParams {
     pub ssh_handle: Option<Arc<Mutex<Option<rshell_ssh::ClientHandle>>>>,
     pub forward_rx:
         Arc<tokio::sync::Mutex<Option<mpsc::UnboundedReceiver<rshell_ssh::IncomingForward>>>>,
+    pub root_switch: Option<rshell_types::RootSwitchConfig>,
 }
 
 pub(crate) fn spawn_actor(
@@ -684,6 +728,7 @@ pub(crate) fn spawn_actor(
         initial_encoding,
         ssh_handle,
         forward_rx,
+        root_switch,
     } = params;
     let mut shadow = ShadowTerminal::new(cols, rows, DEFAULT_SCROLLBACK_LINES);
     if let Some(kind) = initial_encoding {
@@ -763,6 +808,7 @@ pub(crate) fn spawn_actor(
         initial_pending: pending,
         interrupt_fallback: None,
         prompt_before_run: None,
+        root_switch: root_switch.and_then(RootSwitchState::from_config),
     };
     tokio::spawn(actor.run());
     SessionHandle {
@@ -946,6 +992,14 @@ async fn local_transport_task(
                         }
                         let _ = writer.flush();
                     }
+                    Some(TransportCmd::WriteSecret(data)) => {
+                        if let Err(e) = writer.write_all(&data) {
+                            tracing::debug!("local pty write failed: {e}");
+                            let _ = ev_tx.send(TransportEvent::Closed).await;
+                            break;
+                        }
+                        let _ = writer.flush();
+                    }
                     Some(TransportCmd::Resize(cols, rows)) => {
                         let _ = master.resize(portable_pty::PtySize {
                             rows,
@@ -1122,6 +1176,7 @@ pub(crate) fn spawn_local_actor(
         initial_pending: Vec::new(),
         interrupt_fallback: None,
         prompt_before_run: None,
+        root_switch: None,
     };
     tokio::spawn(actor.run());
     Ok(SessionHandle {
@@ -1175,6 +1230,13 @@ async fn transport_task(
                             break;
                         }
                     }
+                    Some(TransportCmd::WriteSecret(data)) => {
+                        if let Err(e) = write.data_bytes(data.to_vec()).await {
+                            tracing::debug!("ssh write failed: {e}");
+                            let _ = ev_tx.send(TransportEvent::Closed).await;
+                            break;
+                        }
+                    }
                     Some(TransportCmd::Resize(cols, rows)) => {
                         let _ = write.window_change(cols as u32, rows as u32, 0, 0).await;
                     }
@@ -1206,7 +1268,7 @@ impl SessionActor {
 
     fn sync_meta(&mut self) {
         if let Ok(mut m) = self.meta.lock() {
-            m.busy = self.current_run.is_some();
+            m.busy = self.is_busy();
             m.current_run = self.current_run.clone();
             m.cwd = self.cwd.clone();
             m.prompt = self.prompt.clone();
@@ -1221,7 +1283,7 @@ impl SessionActor {
     }
 
     fn is_busy(&self) -> bool {
-        self.current_run.is_some()
+        self.current_run.is_some() || self.root_switch.is_some()
     }
 
     fn is_ttl_paused(&self) -> bool {
@@ -1253,6 +1315,9 @@ impl SessionActor {
                     .max(self.last_output_at + Duration::from_millis(400));
                 consider(Some(due));
             }
+        }
+        if let Some(rs) = &self.root_switch {
+            consider(Some(rs.deadline));
         }
         for w in &self.waiters {
             consider(w.timeout_at);
@@ -1361,6 +1426,14 @@ impl SessionActor {
 
     fn process_deadlines(&mut self) {
         let now = Instant::now();
+        let root_switch_expired = self
+            .root_switch
+            .as_ref()
+            .map(|rs| now >= rs.deadline)
+            .unwrap_or(false);
+        if root_switch_expired {
+            self.fail_root_switch("等待提示符超时");
+        }
         // run.exec timeout: reply timeout, keep command running.
         if let Some(cur) = self.current_run.clone() {
             let expired = self
@@ -1487,7 +1560,116 @@ impl SessionActor {
         }
         let filtered = self.filter.process(&decoded);
         self.handle_filtered(filtered);
+        self.advance_root_switch();
         self.maybe_complete_interrupt_prompt();
+    }
+
+    fn advance_root_switch(&mut self) {
+        let Some(state) = self.root_switch.as_ref() else {
+            return;
+        };
+        let phase = state.phase;
+        let screen = self.shadow.plain_text("screen");
+        let lines: Vec<String> = screen
+            .lines()
+            .map(|l| l.trim_end().to_string())
+            .filter(|l| !l.trim().is_empty())
+            .collect();
+        let last = lines.last().map(String::as_str).unwrap_or("");
+        if phase != RootSwitchPhase::AwaitShellPrompt {
+            if let Some(reason) = root_switch_failure_reason(&lines) {
+                self.fail_root_switch(reason);
+                return;
+            }
+            if looks_like_root_prompt(last) {
+                self.root_switch = None;
+                self.touch();
+                return;
+            }
+        }
+        let now = Instant::now();
+        let mut pending_write: Option<Vec<u8>> = None;
+        let mut pending_secret: Option<Zeroizing<Vec<u8>>> = None;
+        let mut next_phase: Option<RootSwitchPhase> = None;
+        let mut next_deadline: Option<Instant> = None;
+        let mut consume_password = false;
+        if let Some(state) = self.root_switch.as_mut() {
+            match phase {
+                RootSwitchPhase::AwaitShellPrompt => {
+                    if looks_like_shell_prompt(last) {
+                        pending_write = Some(format!("{}\r", state.method).into_bytes());
+                        next_phase = Some(RootSwitchPhase::AwaitPasswordPrompt);
+                        next_deadline = Some(now + ROOT_SWITCH_PROMPT_TIMEOUT);
+                    }
+                }
+                RootSwitchPhase::AwaitPasswordPrompt => {
+                    if is_root_switch_password_prompt(last) {
+                        if let Some(pw) = state.password.as_ref() {
+                            let mut bytes = Vec::with_capacity(pw.len() + 1);
+                            bytes.extend_from_slice(pw.as_bytes());
+                            bytes.push(b'\r');
+                            pending_secret = Some(Zeroizing::new(bytes));
+                            consume_password = true;
+                            next_phase = Some(RootSwitchPhase::AwaitRootPrompt);
+                            next_deadline = Some(now + ROOT_SWITCH_PASSWORD_TIMEOUT);
+                        } else {
+                            // 未保存密码：等待用户在终端手动输入。
+                            next_deadline = Some(now + ROOT_SWITCH_MANUAL_PASSWORD_TIMEOUT);
+                        }
+                    }
+                }
+                RootSwitchPhase::AwaitRootPrompt => {}
+            }
+        }
+        if consume_password {
+            if let Some(state) = self.root_switch.as_mut() {
+                state.password = None;
+            }
+        }
+        if let Some(bytes) = pending_write {
+            if self.send_transport(TransportCmd::Write(bytes)).is_err() {
+                self.fail_root_switch("会话传输通道不可用");
+                return;
+            }
+        }
+        if let Some(bytes) = pending_secret {
+            if self
+                .send_transport(TransportCmd::WriteSecret(bytes))
+                .is_err()
+            {
+                self.fail_root_switch("会话传输通道不可用");
+                return;
+            }
+        }
+        if let Some(state) = self.root_switch.as_mut() {
+            if let Some(p) = next_phase {
+                state.phase = p;
+            }
+            if let Some(d) = next_deadline {
+                state.deadline = d;
+            }
+        }
+    }
+
+    fn fail_root_switch(&mut self, reason: &str) {
+        if self.root_switch.take().is_none() {
+            return;
+        }
+        self.emit_system_notice(&format!(
+            "自动切换 root 失败：{reason}（可手动执行 su 或 sudo su）"
+        ));
+        self.touch();
+    }
+
+    fn emit_system_notice(&mut self, message: &str) {
+        let text = format!("\r\n[RSHELL] {message}\r\n");
+        let _ = self.shadow.write_clean(&text);
+        self.seq += 1;
+        let seq = self.seq;
+        self.broadcast("term.output", json!({"seq": seq, "data": text}), false);
+        if let Some(logger) = self.logger.as_mut() {
+            logger.write_clean(&format!("[RSHELL] {message}"));
+        }
     }
 
     fn start_zmodem(&mut self, wire: &[u8], direction: &'static str) {
@@ -2467,6 +2649,10 @@ impl SessionActor {
                 return;
             }
         };
+        if self.root_switch.is_some() {
+            let _ = reply.send(Err(self.root_switch_busy_error()));
+            return;
+        }
         if self.is_busy() {
             if queue {
                 if self.queued_runs.len() >= MAX_QUEUE {
@@ -2512,6 +2698,10 @@ impl SessionActor {
                 return;
             }
         };
+        if self.root_switch.is_some() {
+            let _ = reply.send(Err(self.root_switch_busy_error()));
+            return;
+        }
         if self.is_busy() {
             let _ = reply.send(Err(RpcError::new(
                 codes::SESSION_BUSY,
@@ -2546,6 +2736,9 @@ impl SessionActor {
         };
         if self.terminated {
             return Err(fail(exec_reply, session_closed()));
+        }
+        if self.root_switch.is_some() {
+            return Err(fail(exec_reply, self.root_switch_busy_error()));
         }
         if let Err(e) = self.validate_command(command) {
             return Err(fail(exec_reply, e));
@@ -2593,6 +2786,11 @@ impl SessionActor {
         self.touch();
         self.sync_meta();
         Ok(run_id)
+    }
+
+    fn root_switch_busy_error(&self) -> RpcError {
+        RpcError::new(codes::SESSION_BUSY, "会话正在切换 root，请稍后再试")
+            .with_details(json!({"switching_root": true}))
     }
 
     fn timeout_ms_from(
@@ -2776,6 +2974,7 @@ impl SessionActor {
         }
         self.terminated = true;
         self.interrupt_fallback = None;
+        self.root_switch = None;
         self.core.remove_session(&self.id);
         if let Ok(mut m) = self.meta.lock() {
             m.state = SessionState::Disconnecting;
@@ -2882,6 +3081,60 @@ fn looks_like_shell_prompt(line: &str) -> bool {
     matches!(t.chars().last(), Some('#' | '$' | '%' | '>'))
 }
 
+fn looks_like_root_prompt(line: &str) -> bool {
+    looks_like_shell_prompt(line) && line.trim_end().ends_with('#')
+}
+
+fn is_root_switch_password_prompt(line: &str) -> bool {
+    let t = line.trim_end();
+    if t.is_empty() || t.chars().count() > 256 {
+        return false;
+    }
+    if !(t.ends_with(':') || t.ends_with('：')) {
+        return false;
+    }
+    let lower = t.to_ascii_lowercase();
+    lower.contains("password") || t.contains("密码") || t.contains("口令")
+}
+
+fn root_switch_failure_reason(lines: &[String]) -> Option<&'static str> {
+    let tail = lines
+        .iter()
+        .rev()
+        .take(4)
+        .map(|l| l.to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n");
+    const AUTH_PATTERNS: &[&str] = &[
+        "authentication failure",
+        "incorrect password",
+        "sorry, try again",
+        "认证失败",
+        "密码错误",
+        "密码不正确",
+        "验证失败",
+        "口令错误",
+    ];
+    if AUTH_PATTERNS.iter().any(|p| tail.contains(p)) {
+        return Some("认证失败，请检查 root 密码");
+    }
+    const EXEC_PATTERNS: &[&str] = &[
+        "command not found",
+        "not permitted",
+        "not in the sudoers",
+        "no password",
+        "permission denied",
+        "su: ",
+        "sudo: ",
+        "不允许",
+        "无权限",
+    ];
+    if EXEC_PATTERNS.iter().any(|p| tail.contains(p)) {
+        return Some("切换命令无法执行或权限不足");
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2965,5 +3218,55 @@ mod tests {
         let (out, truncated) = truncate_head_utf8("ab".to_string(), 4);
         assert_eq!(out, "ab");
         assert!(!truncated);
+    }
+
+    #[test]
+    fn root_switch_prompt_detection() {
+        assert!(looks_like_root_prompt("[root@host ~]# "));
+        assert!(!looks_like_root_prompt("[user@host ~]$"));
+        assert!(!looks_like_root_prompt("# comment"));
+        assert!(is_root_switch_password_prompt("Password:"));
+        assert!(is_root_switch_password_prompt("[sudo] password for alice:"));
+        assert!(is_root_switch_password_prompt("密码："));
+        assert!(!is_root_switch_password_prompt("[root@host ~]#"));
+        assert!(!is_root_switch_password_prompt("user@host:~$ "));
+    }
+
+    #[test]
+    fn root_switch_failure_detection() {
+        let lines = vec![
+            "Password:".to_string(),
+            "su: Authentication failure".to_string(),
+            "user@host:~$".to_string(),
+        ];
+        assert!(root_switch_failure_reason(&lines).is_some());
+        let lines = vec![
+            "sudo: a password is required".to_string(),
+            "user@host:~$".to_string(),
+        ];
+        assert!(root_switch_failure_reason(&lines).is_some());
+        assert!(root_switch_failure_reason(&["Password:".to_string()]).is_none());
+        assert!(root_switch_failure_reason(&["[root@host ~]#".to_string()]).is_none());
+    }
+
+    #[test]
+    fn root_switch_state_config() {
+        let valid = RootSwitchState::from_config(rshell_types::RootSwitchConfig {
+            method: "sudo su".into(),
+            password: Some("secret".into()),
+        })
+        .unwrap();
+        assert_eq!(valid.method, "sudo su");
+        assert_eq!(
+            valid.password.as_deref().map(String::as_str),
+            Some("secret")
+        );
+        assert!(
+            RootSwitchState::from_config(rshell_types::RootSwitchConfig {
+                method: "bash".into(),
+                password: None,
+            })
+            .is_none()
+        );
     }
 }

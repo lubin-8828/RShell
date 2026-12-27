@@ -511,6 +511,7 @@ pub async fn connect_shell(req: SshConnectRequest) -> RpcResult<SshShell> {
             use_agent: hop.use_agent,
             keepalive_secs: None,
             term_type: None,
+            root_switch: None,
         };
         let handler = SshHandler {
             host: hop.host.clone(),

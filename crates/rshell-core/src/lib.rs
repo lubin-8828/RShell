@@ -22,8 +22,8 @@ use rshell_ssh::{
 use rshell_terminal::ShadowTerminal;
 use rshell_types::{
     codes, AuthPromptPayload, HostKeyPolicy, JumpHop, KeyAuth, LocalShellSpec, PromptItem,
-    ProxyConfig, RpcError, RpcResult, SessionCreateParams, SessionInfo, SessionOwner,
-    SessionOwnerKind, ShellKind, SshCreateParams, PROTOCOL_VERSION,
+    ProxyConfig, RootSwitchConfig, RpcError, RpcResult, SessionCreateParams, SessionInfo,
+    SessionOwner, SessionOwnerKind, ShellKind, SshCreateParams, PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -861,6 +861,7 @@ impl Core {
                     initial_encoding,
                     ssh_handle: None,
                     forward_rx: Arc::new(tokio::sync::Mutex::new(None)),
+                    root_switch: None,
                 };
                 let meta_arc = meta.clone();
                 let handle = match spawn_local_actor(meta, spawn_params, spec, cwd) {
@@ -876,6 +877,7 @@ impl Core {
                 if is_gui {
                     ssh.host_key_policy = HostKeyPolicy::GuiConfirm;
                 }
+                let root_switch = ssh.root_switch.take();
                 let broker: Arc<dyn PromptBroker> = Arc::new(BrokerImpl {
                     conn: conn.clone(),
                     pending: self.inner.auth_pending.clone(),
@@ -954,6 +956,7 @@ impl Core {
                     initial_encoding,
                     ssh_handle: Some(Arc::new(Mutex::new(Some(shell.handle.clone())))),
                     forward_rx: Arc::new(tokio::sync::Mutex::new(Some(forward_rx))),
+                    root_switch,
                 };
                 let handle = spawn_actor(meta.clone(), spawn_params, shell);
                 let meta_arc = meta.clone();
@@ -1272,6 +1275,22 @@ impl Core {
         let password_ref = auth.get("passwordCredentialRef");
         let password = resolve_secret_ref(password_ref, None)?;
         let passphrase = resolve_secret_ref(auth.get("passphraseCredentialRef"), None)?;
+        let root_switch = if user.trim() == "root" {
+            None
+        } else {
+            let method = auth
+                .get("rootSwitchMethod")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            match method {
+                Some(m) if matches!(m, "su" | "sudo su") => Some(RootSwitchConfig {
+                    method: m.to_string(),
+                    password: resolve_secret_ref(auth.get("rootPasswordCredentialRef"), None)?,
+                }),
+                _ => None,
+            }
+        };
 
         let key_path_for = |key_id: &str| -> RpcResult<String> {
             let cfg = self
@@ -1427,6 +1446,7 @@ impl Core {
             use_agent,
             keepalive_secs: Some(keepalive),
             term_type,
+            root_switch,
         };
         Ok((
             CreateSource::Ssh(params),

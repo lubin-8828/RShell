@@ -1,7 +1,7 @@
 # 10 密钥管理、凭据存储、known_hosts 管理与工作区锁定
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：KEY-01、KEY-02、KEY-03、TOOL-06；支撑 AUTH-03（密钥导入/口令）、AUTH-08（主机密钥管理）、AUTH-09（凭据与安全）、SRV-05、NFR-03。
+> 覆盖需求：KEY-01、KEY-02、KEY-03、TOOL-06；支撑 AUTH-03（密钥导入/口令）、AUTH-08（主机密钥管理）、AUTH-09（凭据与安全）、AUTH-10（root 密码凭据绑定/清理）、SRV-05、NFR-03。
 > 相关文档：[02 IPC 协议与安全](./02-ipc-protocol-and-security.md)、[03 SSH 传输与认证](./03-ssh-transport-auth-hostkeys.md)、[08 GUI 主窗口](./08-gui-shell-and-profiles.md)、[12 非功能/打包/测试](./12-packaging-nfr-testing.md)
 
 ---
@@ -20,6 +20,7 @@
 - 凭据引用 `CredentialRef` 为 daemon 内部命名空间的固定格式（不是任意字符串）：
   - `profile/<profile_id>/password` — 会话登录密码（仅 password 认证与用户显式勾选的“记住口令”会保存；keyboard-interactive 每轮提示现场输入，不持久化，见 10.3）。
   - `profile/<profile_id>/key-passphrase` — 会话绑定私钥的口令。
+  - `profile/<profile_id>/root-password` — 非 root 会话自动切换 root 时的 root 密码（仅当配置了 `rootSwitchMethod` 且用户输入时保存；可选手动输入，缺失时回退为终端手动输入）。
   - 凭据目标名（Credential Manager `TargetName`）：`RShell/<ref>`（如 `RShell/profile/<uuid>/password`），`UserName` 存会话/规则名（非秘密）。
 
 ---
@@ -90,12 +91,13 @@ CREATE TABLE ssh_keys (
 
 ### 10.3.2 会话配置绑定（KEY-03）
 
-- `SessionProfile` 字段（08 文档）：`auth`（03 文档 `AuthConfig`）中引用 `password_credential_ref: Option<CredentialRef>`、`key_passphrase_credential_ref: Option<CredentialRef>`；**SQLite 中只保存引用字符串，不保存密文/明文**（凭据密文由操作系统 CredMan 管理）。
+- `SessionProfile` 字段（08 文档）：`auth`（03 文档 `AuthConfig`）中引用 `password_credential_ref: Option<CredentialRef>`、`key_passphrase_credential_ref: Option<CredentialRef>`、`rootSwitchMethod: Option<"su" | "sudo su">`、`rootPasswordCredentialRef: Option<CredentialRef>`；**SQLite 中只保存引用字符串与切换方式，不保存密文/明文**（凭据密文由操作系统 CredMan 管理）。`rootSwitchMethod` 仅对非 root 用户名有效；`rootPasswordCredentialRef` 仅允许指向当前 profile 的 `profile/<id>/root-password`。
 - 会话属性“认证”页签 UI：
   - 密码认证：密码输入框 + 复选框“保存密码（Windows 凭据管理器）”；已保存时显示“已保存密码（不显示）+ 更新密码 + 清除已保存密码”；更新密码弹输入框（不预填旧密码），提交 `creds.set { ref, secret, username? }` 并更新 profile 的 `passwordCredentialRef`；清除确认后 `creds.delete { ref }` 并清除 profile 引用。保存密码行为仅在用户勾选时发生；未勾选/快速连接默认不保存密码。
   - 公钥认证：从密钥库选择密钥（`ssh_keys`，下拉显示名称+指纹）；GUI 密钥选择以密钥库为主，导入按钮快捷跳转；外部私钥需先导入（KEY-01），profile 不保存外部私钥路径。口令选项：不保存/保存私钥口令（`creds.set` ref=`profile/<id>/key-passphrase`，设 `keyPassphraseCredentialRef`）；清除同理。
   - keyboard-interactive：答案不持久化，始终当次输入；仅 password 认证与私钥口令支持保存（满足 KEY-03 要求）。
-- 认证时解析：若 profile 绑定 ref → daemon 从 `CredStore.get(ref)` 取秘密；若返回 `None`（凭据被删除/被系统清理）→ 不静默失败：GUI 连接流程发 `auth.prompt`（kind 密码/口令）让用户输入并提示“已保存的凭据不存在，请重新输入”（`details.credential_missing: true`）；用户可选择重新保存（写回同一 ref）或仅本次使用。CLI 会话使用命令行密码来源（05 文档），CLI 创建的临时/Agent 会话（`kind: "agent"`）**永不写入** Credential Manager，即使会话配置来自模板/复用 profile 也不保存新凭据（CLI 无凭据持久化要求；仅读取 profile 已绑定的 ref 可用于连接，但不新增/修改）。
+  - root 切换：仅 SSH 且用户名非 `root` 时显示“切换 root 方式”（可选 `su`/`sudo su`，可清空）与“root 密码”输入框（可选，留空保持；仅在选择切换方式时可填）。输入 root 密码时先写 `creds.set { ref: "profile/<id>/root-password", secret }` 再将 `auth.rootPasswordCredentialRef` 写回 profile；输入框只写不读，不显示已存密文。清空切换方式或将用户名改为 root 时，profile 不再引用该凭据，`config.profile.update` 通过旧/新引用差集清理对应 CredMan 条目；删除 profile 时清理全部 `profile/<id>/` 凭据；复制 profile 不复制 root 密码引用。
+- 认证时解析：若 profile 绑定 ref → daemon 从 `CredStore.get(ref)` 取秘密；若返回 `None`（凭据被删除/被系统清理）→ 不静默失败：GUI 连接流程发 `auth.prompt`（kind 密码/口令）让用户输入并提示“已保存的凭据不存在，请重新输入”（`details.credential_missing: true`）；用户可选择重新保存（写回同一 ref）或仅本次使用。root 密码引用在建立连接解析 profile 时读取；若未配置或凭据缺失则解析为 `None`，会话进入 root 切换等待后由用户在终端手动输入，不阻断连接。CLI 会话使用命令行密码来源（05 文档），CLI 创建的临时/Agent 会话（`kind: "agent"`）**永不写入** Credential Manager，即使会话配置来自模板/复用 profile 也不保存新凭据（CLI 无凭据持久化要求；仅读取 profile 已绑定的 ref 可用于连接，但不新增/修改）。
 - 快速连接（GUI 未保存会话）：输入密码默认不保存；勾选“保存密码”需先保存为会话配置（提示保存为会话），否则只用于本次连接；不创建孤立凭据条目。
 - 凭据操作（GUI 连接；目标 profile/rule 须存在且由本 GUI 拥有/可管理；CLI 拒绝 `PERMISSION_DENIED`）：
 
@@ -106,7 +108,8 @@ CREATE TABLE ssh_keys (
 | `creds.list` | `refs?` | `[{ ref, exists, username? }]` | 只返回存在性与用户名，绝不返回秘密；用于密钥管理器/请求绑定状态展示 |
 | `creds.test` | 不需要 | — | 不提供测试接口（防止在线猜测/滥用）；连接时自然验证 |
 
-- **绝不**把凭据写入 SQLite、会话临时文件、日志、错误详情、崩溃报告；`secret` 只在 daemon 内存认证期间存活（`Zeroizing`），IPC 帧读取缓冲在解析后清零尽力而为。
+- **绝不**把凭据写入 SQLite、会话临时文件、日志、错误详情、崩溃报告；`secret` 只在 daemon 内存认证期间存活（`Zeroizing`），IPC 帧读取缓冲在解析后清零尽力而为。root 密码从 CredMan 读出后以 `Zeroizing<String>` 持有，自动发送一次后立即释放清零；自动发送不进入终端回显、广播、日志或 `run` 捕获；切换失败提示与错误详情不含密码。
+
 - 测试：CredStore 内存实现单元测试（set/get/delete/长度上限/ref 校验）；Windows 集成手工/自动测试验证 Credential Manager 条目出现、值正确、删除；profile JSON/SQLite 检查不含明文密码/密文；绑定连接可自动登录（GUI）；删除凭据后连接触发密码提示与 `credential_missing` 标记；CLI 临时会话不产生凭据条目。
 
 ---
@@ -253,6 +256,7 @@ CREATE INDEX idx_known_hosts_host_key ON known_hosts(host_key);
 | KEY-01 | 10.2：RSA 2048/3072/4096、ECDSA P-256/384/521、Ed25519 生成；导入 OpenSSH/PEM/PPK；导出 OpenSSH 公钥；修改口令（含去口令）、删除；私钥永不经 UI/IPC 明文展示、加密存储/ACL、口令不落明文；`keys.*` 操作 10.5 |
 | KEY-02 | 10.4：known_hosts 管理列表（主机/端口/算法/指纹/来源）、删除、导入默认 `~/.ssh/known_hosts` 或指定文件、导出 OpenSSH 格式、修改立即生效；匹配/变更/撤销/通配符/hashed 与 03 一致；`knownhosts.*` 操作 10.5；GUI 入口 10.4.2 |
 | KEY-03 | 10.3：会话配置绑定已保存密码/私钥口令（Credential Manager）、设置/更新/清除、SQLite 仅 ref、CLI 临时会话不写凭据库、已保存凭据 GUI 登录无需输入、删除后连接提示输入、`creds.*` 操作 10.5；持久化字段见 10.3.2 |
+| AUTH-10 | 10.3.2：root 切换方式/root 密码仅 CredMan 引用 `profile/<id>/root-password`、清空方式/删除清理、复制不复制、缺失回退手动输入；03 §3.4.5 自动切换流程、04 §4.4.3 会话状态 |
 | TOOL-06 | 10.6：主密码 Argon2id 哈希存储；一键锁定所有 GUI 窗口（含观察/多窗口）显示锁屏；锁定期间会话继续运行（不暂停引擎/SFTP 传输）；可选空闲自动锁定（GUI 活动心跳 + daemon 计时）；忘记密码清除主密码重置（保留凭据/配置）；锁定不阻止 Agent 会话/CLI；`lock.*` 操作 10.5 |
 | AUTH-03 / AUTH-08 / AUTH-09 | 密钥格式/口令/认证加载对接 03/10.2.5；主机密钥校验/变更/revoked 对接 03/10.4.1；秘密不落库、不记录、Tauri 边界 10.7；CA 主机证书明确不支持 |
 | NFR-03 / SRV-05 | 10.1/10.7 存储分层、ACL、零化、日志脱敏、IPC 权限、导入防护、CSP；测试要点 10.7 末 |
@@ -261,5 +265,5 @@ CREATE INDEX idx_known_hosts_host_key ON known_hosts(host_key);
 
 - **密钥**：三种算法族各规格生成（2048/3072/4096、P-256/P-384/P-521、Ed25519）→ 指纹正确、公钥可被 `ssh-keygen -l` 解析、私钥可被重新导入/加载；带口令与无口令生成；导入 OpenSSH（新/旧）、PEM（RSA/EC/PKCS8）、PPK v2/v3（加密/未加密）样本；错误口令 `KEY_PASSPHRASE_INVALID`、损坏文件报错不崩溃、超 256KiB 拒绝；改口令/去口令后旧口令失效新口令可用、原子替换失败保留原文件；删除被引用密钥后连接 `KEY_NOT_FOUND` 且凭据清理；导出公钥格式可用于 `authorized_keys`；单元测试确认私钥不出现在任何 `keys.*` 响应/日志。
 - **known_hosts**：列表/搜索/删除；导入明文、`[host]:2222`、通配符/否定、hashed、`@revoked`、`@cert-authority` 跳过、重复、坏行；导出文件用 `ssh-keygen -F`/OpenSSH 行为验证（含 hashed 保留）；GUI 确认与 CLI `--accept-new` source 正确；删除旧条目后变更主机可重新确认；hashed 匹配正确主机成功、其他主机不匹配；revoked 密钥直接拒绝 `HOST_KEY_REVOKED`；修改立即影响新连接，活动连接不断；导入导出失败不破坏目标文件。
-- **凭据**：Windows Credential Manager 写入/读取/删除/不存在幂等；SQLite `profiles` 行无密码/密文；绑定密码后 GUI 无提示连接；错误密码提示更新；删除凭据后连接发 `auth.prompt` 且 `credential_missing`；CLI 临时/Agent 会话不写入 CredMan；`creds.list` 不含秘密；超长 secret 拒绝；凭据 ref 指向不存在 profile/rule 被拒。
+- **凭据**：Windows Credential Manager 写入/读取/删除/不存在幂等；SQLite `profiles` 行无密码/密文；绑定密码后 GUI 无提示连接；错误密码提示更新；删除凭据后连接发 `auth.prompt` 且 `credential_missing`；root 密码仅保存 ref `profile/<id>/root-password`，SQLite/日志/错误/终端回显无明文；清空 root 切换方式或删除 profile 后凭据条目被清理；复制 profile 不复制 root 密码引用；root 密码缺失时连接不报凭据错误，切换阶段等待手动输入；CLI 临时/Agent 会话不写入 CredMan；`creds.list` 不含秘密；超长 secret 拒绝；凭据 ref 指向不存在 profile/rule 被拒。
 - **锁定**：未设置主密码锁定被拒并引导；设置主密码→哈希非明文/PHC 校验正确；`lock.lock` 所有主窗口+观察窗口+新开窗口显示锁屏、终端内容不可见/快捷键不可操作（含尝试复制/菜单/终端快捷键）；错误密码节流延迟按 250ms→5s 递增、正确密码解锁并重置；任意窗口解锁全部窗口；锁定期间会话输出继续累积、解锁后快照恢复/续流内容完整；SFTP 传输继续；Agent CLI `run`/`send`/`capture` 等锁定时正常、`show` 解锁后显示；空闲自动锁定在阈值后 ≤5s 触发、GUI 活动刷新、锁定后活动不刷新、解锁重置、关闭选项(0)不触发、无主密码设置>0 被拒；重置主密码无需旧密码清除哈希并解锁、自动锁定关闭、凭据/密钥/known_hosts/配置保留；daemon 重启后锁状态不保留（无会话）；日志/错误无密码。

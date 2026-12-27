@@ -4,7 +4,7 @@ Windows 桌面 SSH 客户端与 Agent 友好的有状态终端工具：Rust 守�
 
 ## 文档
 
-- 需求：`docs/REQUIREMENTS.md`（82 条，M0–M4）
+- 需求：`docs/REQUIREMENTS.md`（83 条，M0–M4）
 - 设计：`DESIGN.md` 与 `docs/design/00`–`12`（所有设计均已覆盖需求并附追踪矩阵）
 - 测试用例：`docs/tests/M0-test-cases.md`、`M1-test-cases.md`、`M2-test-cases.md`、`M3-test-cases.md`、`M4-test-cases.md`
 - 开发规范：`CLAUDE.md`（动手前读设计、先改设计再改代码、代码与设计一致、Skill 同步检查）
