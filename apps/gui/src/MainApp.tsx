@@ -499,6 +499,7 @@ export default function MainApp() {
   // ---------- core state ----------
   const [startup, setStartup] = useState<StartupInfo | null>(null);
   const startupRef = useRef<StartupInfo | null>(null);
+  const startupBootstrapRef = useRef(false);
   const [settings, setSettings] = useState<Record<string, any>>({});
   const settingsRef = useRef<Record<string, any>>({});
   const [themes, setThemes] = useState<any[]>([]);
@@ -1327,6 +1328,24 @@ export default function MainApp() {
     );
   }, [createSession]);
 
+  const createDefaultLocalTab = useCallback(async () => {
+    const s = settingsRef.current;
+    const shell = String(s["local.shell"] || "powershell");
+    const spec: any = shell === "wsl" ? { wsl: { distro: null } } : shell;
+    const local: Record<string, any> = { shell: spec };
+    const cwd = typeof s["local.cwd"] === "string" ? s["local.cwd"].trim() : "";
+    if (cwd) local.cwd = cwd;
+    return createSession(
+      {
+        local,
+        cols: 120,
+        rows: 30,
+        encoding: s["terminal.default_encoding"] || "utf-8",
+      },
+      { connectParams: { local, cols: 120, rows: 30 } },
+    );
+  }, [createSession]);
+
   const reconnectTab = useCallback(async (tabId: string) => {
     const tab = tabsRef.current.find((t) => t.id === tabId);
     if (!tab?.connectParams) return;
@@ -1675,12 +1694,14 @@ export default function MainApp() {
         await loadAll();
         if (disposed) return;
         loadThemes();
+        let restored = 0;
         const owned = Array.isArray(info.owned_sessions) ? info.owned_sessions : [];
         for (const raw of owned) {
           const sInfo = normalizeSessionInfo(raw);
           if (!sInfo.session_id) continue;
           try {
             await addSessionTab(sInfo, { profile_id: undefined }, undefined);
+            restored += 1;
           } catch {
             /* ignore failed reattach */
           }
@@ -1695,11 +1716,24 @@ export default function MainApp() {
                 target_window_id: info.window_id,
               });
               const sInfo = normalizeSessionInfo(moved?.session);
-              if (sInfo.session_id) await addSessionTab(sInfo, { profile_id: undefined }, undefined);
+              if (sInfo.session_id) {
+                await addSessionTab(sInfo, { profile_id: undefined }, undefined);
+                restored += 1;
+              }
             } catch (e) {
               msg.error(toErr(e).message);
             }
           }
+        }
+        if (
+          !disposed &&
+          !info.connect_error &&
+          !info.attach_session &&
+          restored === 0 &&
+          !startupBootstrapRef.current
+        ) {
+          startupBootstrapRef.current = true;
+          await createDefaultLocalTab();
         }
       } catch (e) {
         if (!disposed) {
@@ -2814,6 +2848,7 @@ export default function MainApp() {
     { key: "nav-keys", label: t("密钥", "Keys") },
     { key: "nav-hosts", label: t("主机", "Hosts") },
     { key: "nav-settings", label: t("设置", "Settings") },
+    { key: "newWindow", label: t("新窗口", "New Window") },
     {
       key: "file",
       label: t("文件", "File"),
@@ -2824,7 +2859,7 @@ export default function MainApp() {
         { key: "local", label: t("本地终端…", "Local Terminal…") },
         { key: "importXshell", label: t("导入 Xshell 会话…", "Import Xshell Sessions…") },
         { type: "divider" },
-        { key: "newWindow", label: t("新建主窗口", "New Main Window") },
+        { key: "newWindowFile", label: t("新建主窗口", "New Main Window") },
         { type: "divider" },
         { key: "exit", label: t("退出", "Exit") },
       ],
@@ -2890,7 +2925,8 @@ export default function MainApp() {
       case "newFolder": setFolderModal({ mode: "create", parentId: null, name: "" }); break;
       case "local": setLocalOpen(true); break;
       case "importXshell": setImportOpen(true); break;
-      case "newWindow": await openNewMainWindow().catch((e) => msg.error(toErr(e).message)); break;
+      case "newWindow":
+      case "newWindowFile": await openNewMainWindow().catch((e) => msg.error(toErr(e).message)); break;
       case "paneVertical": applyPaneLayout("vertical"); break;
       case "paneHorizontal": applyPaneLayout("horizontal"); break;
       case "paneTile": applyPaneLayout("tile"); break;
@@ -3945,8 +3981,8 @@ export default function MainApp() {
         <div className="main-toolbar">
           <Space wrap size="small">
             <Button size="small" type="primary" onClick={() => setQuickOpen(true)}>{t("快速连接", "Quick Connect")}</Button>
+            <Button size="small" onClick={() => void createDefaultLocalTab()}>{t("增加会话", "New Tab")}</Button>
             <Button size="small" onClick={() => setLocalOpen(true)}>{t("本地终端", "Local Terminal")}</Button>
-            <Button size="small" onClick={() => void openNewMainWindow().catch((e) => msg.error(toErr(e).message))}>{t("新窗口", "New Window")}</Button>
             <Button size="small" type={rightPanelVisible ? "primary" : "default"} onClick={() => setRightPanelVisible((v) => !v)}>{t("工具面板", "Tools")}</Button>
             <Button size="small" type={syncInputEnabled ? "primary" : "default"} onClick={toggleSyncInput}>
               {syncInputEnabled ? t(`同步输入：开 (${syncReceiverCount})`, `Sync Input: On (${syncReceiverCount})`) : t("同步输入", "Sync Input")}
