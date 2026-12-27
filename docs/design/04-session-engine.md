@@ -1,7 +1,7 @@
 # 04 会话引擎、Shell 交互与 run 语义
 
 > 父文档：[DESIGN.md](../../DESIGN.md)
-> 覆盖需求：SRV-02、SRV-03、SRV-04、SRV-05、SRV-06、CLI-03、CLI-04、CLI-05、CLI-06、CLI-07、CLI-08（会话与本地 shell 部分）、OBS-02、OBS-05、OBS-07、OBS-08；支撑 AUTH-10（连接后 root 切换期间会话 busy/TTL 行为）、NFR-01、NFR-02、NFR-06。
+> 覆盖需求：SRV-02、SRV-03、SRV-04、SRV-05、SRV-06、CLI-03、CLI-04、CLI-05、CLI-06、CLI-07、CLI-08（会话与本地 shell 部分）、OBS-02、OBS-05、OBS-07、OBS-08；支撑 AUTH-10（连接后 root 切换期间会话 busy/TTL 行为）、AUTH-11（SSH 登录后预设命令的会话内执行）、NFR-01、NFR-02、NFR-06。
 > 相关文档：[02 IPC 协议](./02-ipc-protocol-and-security.md)、[03 SSH 传输与认证](./03-ssh-transport-auth-hostkeys.md)、[05 Agent CLI](./05-agent-cli.md)、[06 观察窗口](./06-agent-observer-window.md)、[07 终端与渲染](./07-terminal-and-rendering.md)、[11 终端工具与工作区](./11-terminal-tools.md)
 
 ---
@@ -161,6 +161,14 @@ enum CommandState {
 - 切换期间 `root_switch.is_some()` 使 `is_busy()` 为真、`is_ttl_paused()` 为真（TTL 暂停），`next_deadline()` 纳入切换 deadline；`run.exec`/`run.start` 返回 `SESSION_BUSY` 且 `details.switching_root = true`；GUI 键盘输入与 `session.input` 不被阻断，以支持未保存密码时手动输入。
 - 测试要点（单测）：root 提示符/密码提示识别、失败文案识别（认证失败/权限不足/非错误文本不误判）、已保存密码只发送一次、无密码时等待手动输入后成功、超时状态与 `SESSION_BUSY` 细节、终止清空。
 
+### 4.4.4 登录后预设命令（AUTH-11）
+
+- 仅 SSH 会话：`SshCreateParams.login_commands: Vec<String>` → `SpawnParams.login_commands` → actor 启动状态 `LoginCommandsState`；本地会话、CLI 直连/跳板链路不执行。`resolve_profile_source` 从 profile `connection.loginCommands` 读取已校验的非空命令列表；profile 校验在 `config_ops::normalize_profile` 完成（逐行去除首尾空白、忽略空行、最多 64 条、每条 ≤4096 字符、禁止 NUL/CR/LF，非法返回 `INVALID_ARGUMENT`）。
+- 新会话启动、出现初始 shell 提示（20s 超时）后进入登录命令状态：若配置了 root 切换，先等待 AUTH-10 成功；root 切换成功后才发送预设命令；若 root 切换失败或超时，跳过预设命令并通过系统通知提示（不重试）。无 root 切换时直接等待初始 shell 提示。
+- 命令按保存顺序逐条发送：每条直接通过传输通道写入 `trim(command) + "\r"`（由远端 shell 正常回显/执行，不进入 `run` 捕获，也不做脱敏）；每条之间无需等待（远端 shell 按序接收），发送完成后状态清零，每次新会话仅执行一次。
+- 等待/切换/发送期间 `login_commands.is_some()` 使 `is_busy()` 为真、`is_ttl_paused()` 为真，`next_deadline()` 纳入对应 deadline，`run.exec`/`run.start` 返回 `SESSION_BUSY`（details 含 `running_login_commands: true`），GUI/输入通道不被阻断；`terminate` 清理状态。
+- 覆盖需求 AUTH-11；测试要点：命令校验/trim/空行/上限、顺序发送、root 切换成功后的先后顺序、root 切换失败跳过并提示、无 root 切换等待初始提示后发送、超时、busy/TTL/terminate 清理。
+
 ## 4.5 `run` 执行语义
 
 ### 4.5.1 执行流程（`run.exec` / `run.start`）
@@ -286,11 +294,12 @@ terminate(reason, exit_code?):
 | OBS-07 | 4.3 seq 与快照基准、02 第 2.5.1 节快照续流、文档 06 实现 |
 | OBS-08 | 4.2/4.7/4.8.3 会话结束即移除并释放全部缓冲、不提供历史接口 |
 | AUTH-10 | 4.4.3（建立后 root 切换状态机、busy/TTL/deadline、系统失败提示）；协议与凭据见 03 §3.4.5、10 §10.3.2 |
+| AUTH-11 | 4.4.4（SSH 登录后预设命令状态机、与 root 切换先后关系、busy/TTL/deadline、系统提示）；配置字段见 08 §8.3.2–§8.3.3 |
 | NFR-01/02/06 | 4.3 合批与不阻塞、4.8 资源与错误语义、4.10 测试要点 |
 
 ## 4.11 测试要点
 
-- **单元**：ShellTracker 状态转换（标记先到/迟到/错 nonce/无提示符）、run 包装器转义（含引号、`&&`、多行、末尾分号、空命令）、退出码解析（0/1/127/255/PowerShell 无 LASTEXITCODE/cmd `%errorlevel%`）、捕获清洗（`\r` 覆盖、ANSI 剔除、尾部截断标记）、TTL 时钟与 `busy` 暂停、RunRecord 淘汰；root 切换提示符/密码提示/失败文案识别与发送次数/无密码手动路径测试（03 §3.4.5）。
+- **单元**：ShellTracker 状态转换（标记先到/迟到/错 nonce/无提示符）、run 包装器转义（含引号、`&&`、多行、末尾分号、空命令）、退出码解析（0/1/127/255/PowerShell 无 LASTEXITCODE/cmd `%errorlevel%`）、捕获清洗（`\r` 覆盖、ANSI 剔除、尾部截断标记）、TTL 时钟与 `busy` 暂停、RunRecord 淘汰；root 切换提示符/密码提示/失败文案识别与发送次数/无密码手动路径测试（03 §3.4.5）；登录后预设命令校验/trim/空行/顺序发送/与 root 切换先后/失败跳过/超时/清理测试（4.4.4）。
 - **集成**（本地/容器 SSH 服务器 + 每种 shell 夹具）：
   - 创建→run 普通命令/非零退出码/多行输出/大输出截断/超时后仍在执行→signal 中断→再次 run；CLI 退出后会话存活，另一 CLI 复用执行。
   - bash/zsh/sh/PowerShell/cmd 各跑通 exit code、cwd 变化、交互程序（top/sudo 模拟/REPL）用 input+wait+capture+signal 操作。

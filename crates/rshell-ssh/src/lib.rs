@@ -511,6 +511,7 @@ pub async fn connect_shell(req: SshConnectRequest) -> RpcResult<SshShell> {
             use_agent: hop.use_agent,
             keepalive_secs: None,
             term_type: None,
+            login_commands: Vec::new(),
             root_switch: None,
         };
         let handler = SshHandler {

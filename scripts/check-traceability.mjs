@@ -2,7 +2,7 @@
 // RShell 文档/需求追踪校验脚本
 // 运行：node scripts/check-traceability.mjs
 // 校验范围：
-//   1. REQUIREMENTS.md 与 00 追踪矩阵需求 ID 一一对应（83 条、无重复、格式正确）
+//   1. REQUIREMENTS.md 与 00 追踪矩阵需求 ID 一一对应（84 条、无重复、格式正确）
 //   2. 追踪矩阵每行具备 5 列（需求/摘要/设计/验证/里程碑），设计与验证列非空且无占位符
 //   3. 全部需求 ID 至少被 docs/design/01..12 中的设计文档提及，且每份设计文档有父文档链接
 //   4. 全部 Markdown 相对链接指向存在的文件；根 DESIGN.md 索引全部子设计文档
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CATS = ['GEN', 'CLI', 'OBS', 'SRV', 'AUTH', 'TERM', 'GUI', 'SFTP', 'KEY', 'TOOL', 'NFR'];
-const EXPECTED_REQ_COUNT = 83;
+const EXPECTED_REQ_COUNT = 84;
 const ID_SOURCE = `(?:${CATS.join('|')})-\\d{2}`;
 const ID_LINE_RE = new RegExp(`^\\|\\s*(${ID_SOURCE})\\s*\\|`);
 const ID_GLOBAL_RE = new RegExp(`\\b${ID_SOURCE}\\b`, 'g');

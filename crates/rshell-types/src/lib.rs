@@ -391,6 +391,8 @@ pub struct SshCreateParams {
     pub keepalive_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub login_commands: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_switch: Option<RootSwitchConfig>,
 }

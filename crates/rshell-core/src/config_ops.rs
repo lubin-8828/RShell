@@ -9,6 +9,9 @@ use serde_json::{json, Map, Value};
 
 use crate::{ConnHandle, Core};
 
+const MAX_LOGIN_COMMANDS: usize = 64;
+const MAX_LOGIN_COMMAND_CHARS: usize = 4096;
+
 const DEFAULT_SETTINGS: &[(&str, Value)] = &[
     ("ui.theme_mode", Value::Null),
     ("ui.language", Value::Null),
@@ -807,6 +810,43 @@ fn validate_profile_kind(kind: &str) -> RpcResult<()> {
     }
 }
 
+fn normalize_login_commands(conn: &Map<String, Value>) -> RpcResult<Vec<String>> {
+    let Some(raw) = conn.get("loginCommands") else {
+        return Ok(Vec::new());
+    };
+    if raw.is_null() {
+        return Ok(Vec::new());
+    }
+    let items = raw
+        .as_array()
+        .ok_or_else(|| RpcError::invalid("loginCommands 必须为字符串数组"))?;
+    let mut commands = Vec::new();
+    for item in items {
+        let s = item
+            .as_str()
+            .ok_or_else(|| RpcError::invalid("loginCommands 元素必须为字符串"))?;
+        let line = s.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.contains('\0') || line.contains('\r') || line.contains('\n') {
+            return Err(RpcError::invalid(
+                "loginCommands 单条命令不能包含 NUL/换行符",
+            ));
+        }
+        if line.chars().count() > MAX_LOGIN_COMMAND_CHARS {
+            return Err(RpcError::invalid(
+                "loginCommands 单条命令不能超过 4096 个字符",
+            ));
+        }
+        commands.push(line.to_string());
+        if commands.len() > MAX_LOGIN_COMMANDS {
+            return Err(RpcError::invalid("loginCommands 最多保存 64 条命令"));
+        }
+    }
+    Ok(commands)
+}
+
 fn normalize_profile(
     cfg: &rshell_config::ConfigStore,
     input: &Value,
@@ -952,6 +992,7 @@ fn normalize_profile(
         } else {
             None
         };
+        let login_commands = normalize_login_commands(conn)?;
         if let Some(key_id) = auth
             .get("keyId")
             .and_then(|v| v.as_str())
@@ -1026,6 +1067,11 @@ fn normalize_profile(
         conn_obj
             .entry("initialRows".to_string())
             .or_insert(json!(rows));
+        if login_commands.is_empty() {
+            conn_obj.remove("loginCommands");
+        } else {
+            conn_obj.insert("loginCommands".into(), json!(login_commands));
+        }
         let auth_obj = o
             .entry("auth")
             .or_insert(json!({}))
@@ -1072,6 +1118,9 @@ fn normalize_profile(
             auth_obj.remove("rootSwitchMethod");
             auth_obj.remove("rootPasswordCredentialRef");
         }
+        if let Some(conn_obj) = o.get_mut("connection").and_then(Value::as_object_mut) {
+            conn_obj.remove("loginCommands");
+        }
         Ok((name, folder_id, "local".to_string(), out))
     }
 }
@@ -1093,4 +1142,45 @@ fn default_settings_list() -> BTreeMap<String, Value> {
         .iter()
         .map(|(k, _)| (k.to_string(), Value::Null))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn conn_with(value: Value) -> Map<String, Value> {
+        let mut conn = Map::new();
+        conn.insert("loginCommands".into(), value);
+        conn
+    }
+
+    #[test]
+    fn login_commands_trim_and_skip_blank() {
+        let conn = conn_with(json!(["  echo one ", "", "  ", "\techo two\r"]));
+        assert_eq!(
+            normalize_login_commands(&conn).unwrap(),
+            vec!["echo one".to_string(), "echo two".to_string()]
+        );
+        assert!(normalize_login_commands(&Map::new()).unwrap().is_empty());
+        assert!(normalize_login_commands(&conn_with(Value::Null))
+            .unwrap()
+            .is_empty());
+        assert!(normalize_login_commands(&conn_with(json!([])))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn login_commands_reject_invalid_values() {
+        assert!(normalize_login_commands(&conn_with(json!("echo hi"))).is_err());
+        assert!(normalize_login_commands(&conn_with(json!([1]))).is_err());
+        assert!(normalize_login_commands(&conn_with(json!(["echo a\necho b"]))).is_err());
+        assert!(normalize_login_commands(&conn_with(json!(["echo a\u{0}b"]))).is_err());
+        let too_long = "x".repeat(MAX_LOGIN_COMMAND_CHARS + 1);
+        assert!(normalize_login_commands(&conn_with(json!([too_long]))).is_err());
+        let too_many: Vec<String> = (0..=MAX_LOGIN_COMMANDS)
+            .map(|i| format!("echo {i}"))
+            .collect();
+        assert!(normalize_login_commands(&conn_with(json!(too_many))).is_err());
+    }
 }

@@ -45,6 +45,7 @@ const ROOT_SWITCH_SHELL_TIMEOUT: Duration = Duration::from_secs(20);
 const ROOT_SWITCH_PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 const ROOT_SWITCH_PASSWORD_TIMEOUT: Duration = Duration::from_secs(15);
 const ROOT_SWITCH_MANUAL_PASSWORD_TIMEOUT: Duration = Duration::from_secs(120);
+const LOGIN_COMMANDS_SHELL_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RootSwitchPhase {
@@ -77,6 +78,60 @@ impl RootSwitchState {
             phase: RootSwitchPhase::AwaitShellPrompt,
             deadline: Instant::now() + ROOT_SWITCH_SHELL_TIMEOUT,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoginCommandsPhase {
+    PausedForRootSwitch,
+    AwaitShellPrompt,
+}
+
+struct LoginCommandsState {
+    commands: Vec<String>,
+    phase: LoginCommandsPhase,
+    deadline: Option<Instant>,
+}
+
+impl LoginCommandsState {
+    fn from_commands(commands: Vec<String>, wait_for_root_switch: bool) -> Option<Self> {
+        let commands: Vec<String> = commands
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if commands.is_empty() {
+            return None;
+        }
+        if wait_for_root_switch {
+            Some(Self {
+                commands,
+                phase: LoginCommandsPhase::PausedForRootSwitch,
+                deadline: None,
+            })
+        } else {
+            Some(Self {
+                commands,
+                phase: LoginCommandsPhase::AwaitShellPrompt,
+                deadline: Some(Instant::now() + LOGIN_COMMANDS_SHELL_TIMEOUT),
+            })
+        }
+    }
+
+    fn release_after_root_switch(&mut self) {
+        if self.phase == LoginCommandsPhase::PausedForRootSwitch {
+            self.phase = LoginCommandsPhase::AwaitShellPrompt;
+            self.deadline = Some(Instant::now() + LOGIN_COMMANDS_SHELL_TIMEOUT);
+        }
+    }
+
+    fn payload(&self) -> Vec<u8> {
+        let mut payload = Vec::new();
+        for command in &self.commands {
+            payload.extend_from_slice(command.as_bytes());
+            payload.push(b'\r');
+        }
+        payload
     }
 }
 
@@ -684,6 +739,7 @@ struct SessionActor {
     interrupt_fallback: Option<(String, Instant)>,
     prompt_before_run: Option<String>,
     root_switch: Option<RootSwitchState>,
+    login_commands: Option<LoginCommandsState>,
 }
 
 pub(crate) struct SpawnParams {
@@ -700,6 +756,7 @@ pub(crate) struct SpawnParams {
     pub forward_rx:
         Arc<tokio::sync::Mutex<Option<mpsc::UnboundedReceiver<rshell_ssh::IncomingForward>>>>,
     pub root_switch: Option<rshell_types::RootSwitchConfig>,
+    pub login_commands: Vec<String>,
 }
 
 pub(crate) fn spawn_actor(
@@ -729,7 +786,10 @@ pub(crate) fn spawn_actor(
         ssh_handle,
         forward_rx,
         root_switch,
+        login_commands,
     } = params;
+    let root_switch_state = root_switch.and_then(RootSwitchState::from_config);
+    let wait_for_root_switch = root_switch_state.is_some();
     let mut shadow = ShadowTerminal::new(cols, rows, DEFAULT_SCROLLBACK_LINES);
     if let Some(kind) = initial_encoding {
         shadow.set_encoding(kind);
@@ -808,7 +868,8 @@ pub(crate) fn spawn_actor(
         initial_pending: pending,
         interrupt_fallback: None,
         prompt_before_run: None,
-        root_switch: root_switch.and_then(RootSwitchState::from_config),
+        root_switch: root_switch_state,
+        login_commands: LoginCommandsState::from_commands(login_commands, wait_for_root_switch),
     };
     tokio::spawn(actor.run());
     SessionHandle {
@@ -1177,6 +1238,7 @@ pub(crate) fn spawn_local_actor(
         interrupt_fallback: None,
         prompt_before_run: None,
         root_switch: None,
+        login_commands: None,
     };
     tokio::spawn(actor.run());
     Ok(SessionHandle {
@@ -1283,7 +1345,7 @@ impl SessionActor {
     }
 
     fn is_busy(&self) -> bool {
-        self.current_run.is_some() || self.root_switch.is_some()
+        self.current_run.is_some() || self.root_switch.is_some() || self.login_commands.is_some()
     }
 
     fn is_ttl_paused(&self) -> bool {
@@ -1318,6 +1380,9 @@ impl SessionActor {
         }
         if let Some(rs) = &self.root_switch {
             consider(Some(rs.deadline));
+        }
+        if let Some(lc) = &self.login_commands {
+            consider(lc.deadline);
         }
         for w in &self.waiters {
             consider(w.timeout_at);
@@ -1433,6 +1498,15 @@ impl SessionActor {
             .unwrap_or(false);
         if root_switch_expired {
             self.fail_root_switch("等待提示符超时");
+        }
+        let login_commands_expired = self
+            .login_commands
+            .as_ref()
+            .and_then(|lc| lc.deadline)
+            .map(|d| now >= d)
+            .unwrap_or(false);
+        if login_commands_expired {
+            self.fail_login_commands("等待 shell 提示符超时");
         }
         // run.exec timeout: reply timeout, keep command running.
         if let Some(cur) = self.current_run.clone() {
@@ -1562,6 +1636,7 @@ impl SessionActor {
         self.handle_filtered(filtered);
         self.advance_root_switch();
         self.maybe_complete_interrupt_prompt();
+        self.advance_login_commands();
     }
 
     fn advance_root_switch(&mut self) {
@@ -1583,6 +1658,9 @@ impl SessionActor {
             }
             if looks_like_root_prompt(last) {
                 self.root_switch = None;
+                if let Some(state) = self.login_commands.as_mut() {
+                    state.release_after_root_switch();
+                }
                 self.touch();
                 return;
             }
@@ -1655,9 +1733,49 @@ impl SessionActor {
         if self.root_switch.take().is_none() {
             return;
         }
+        let skipped_login_commands = self.login_commands.take().is_some();
+        let suffix = if skipped_login_commands {
+            "，登录后预设命令已跳过"
+        } else {
+            ""
+        };
         self.emit_system_notice(&format!(
-            "自动切换 root 失败：{reason}（可手动执行 su 或 sudo su）"
+            "自动切换 root 失败：{reason}（可手动执行 su 或 sudo su）{suffix}"
         ));
+        self.touch();
+    }
+
+    fn advance_login_commands(&mut self) {
+        let Some(state) = self.login_commands.as_ref() else {
+            return;
+        };
+        if state.phase == LoginCommandsPhase::PausedForRootSwitch {
+            return;
+        }
+        let screen = self.shadow.plain_text("screen");
+        let last = screen
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .map(|l| l.trim_end())
+            .unwrap_or("");
+        if !looks_like_shell_prompt(last) {
+            return;
+        }
+        let payload = state.payload();
+        if self.send_transport(TransportCmd::Write(payload)).is_err() {
+            self.fail_login_commands("会话传输通道不可用");
+            return;
+        }
+        self.login_commands = None;
+        self.touch();
+    }
+
+    fn fail_login_commands(&mut self, reason: &str) {
+        if self.login_commands.take().is_none() {
+            return;
+        }
+        self.emit_system_notice(&format!("登录后预设命令未执行：{reason}"));
         self.touch();
     }
 
@@ -2653,6 +2771,10 @@ impl SessionActor {
             let _ = reply.send(Err(self.root_switch_busy_error()));
             return;
         }
+        if self.login_commands.is_some() {
+            let _ = reply.send(Err(self.login_commands_busy_error()));
+            return;
+        }
         if self.is_busy() {
             if queue {
                 if self.queued_runs.len() >= MAX_QUEUE {
@@ -2702,6 +2824,10 @@ impl SessionActor {
             let _ = reply.send(Err(self.root_switch_busy_error()));
             return;
         }
+        if self.login_commands.is_some() {
+            let _ = reply.send(Err(self.login_commands_busy_error()));
+            return;
+        }
         if self.is_busy() {
             let _ = reply.send(Err(RpcError::new(
                 codes::SESSION_BUSY,
@@ -2739,6 +2865,9 @@ impl SessionActor {
         }
         if self.root_switch.is_some() {
             return Err(fail(exec_reply, self.root_switch_busy_error()));
+        }
+        if self.login_commands.is_some() {
+            return Err(fail(exec_reply, self.login_commands_busy_error()));
         }
         if let Err(e) = self.validate_command(command) {
             return Err(fail(exec_reply, e));
@@ -2791,6 +2920,14 @@ impl SessionActor {
     fn root_switch_busy_error(&self) -> RpcError {
         RpcError::new(codes::SESSION_BUSY, "会话正在切换 root，请稍后再试")
             .with_details(json!({"switching_root": true}))
+    }
+
+    fn login_commands_busy_error(&self) -> RpcError {
+        RpcError::new(
+            codes::SESSION_BUSY,
+            "会话正在等待登录后预设命令，请稍后再试",
+        )
+        .with_details(json!({"running_login_commands": true}))
     }
 
     fn timeout_ms_from(
@@ -2975,6 +3112,7 @@ impl SessionActor {
         self.terminated = true;
         self.interrupt_fallback = None;
         self.root_switch = None;
+        self.login_commands = None;
         self.core.remove_session(&self.id);
         if let Ok(mut m) = self.meta.lock() {
             m.state = SessionState::Disconnecting;
@@ -3247,6 +3385,22 @@ mod tests {
         assert!(root_switch_failure_reason(&lines).is_some());
         assert!(root_switch_failure_reason(&["Password:".to_string()]).is_none());
         assert!(root_switch_failure_reason(&["[root@host ~]#".to_string()]).is_none());
+    }
+
+    #[test]
+    fn login_commands_state_parsing_and_payload() {
+        let mut state = LoginCommandsState::from_commands(
+            vec!["  echo one ".into(), "".into(), "\techo two\r".into()],
+            true,
+        )
+        .unwrap();
+        assert_eq!(state.phase, LoginCommandsPhase::PausedForRootSwitch);
+        assert!(state.deadline.is_none());
+        state.release_after_root_switch();
+        assert_eq!(state.phase, LoginCommandsPhase::AwaitShellPrompt);
+        assert!(state.deadline.is_some());
+        assert_eq!(state.payload(), b"echo one\recho two\r");
+        assert!(LoginCommandsState::from_commands(vec!["   ".into()], false).is_none());
     }
 
     #[test]

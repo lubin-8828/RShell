@@ -862,6 +862,7 @@ impl Core {
                     ssh_handle: None,
                     forward_rx: Arc::new(tokio::sync::Mutex::new(None)),
                     root_switch: None,
+                    login_commands: Vec::new(),
                 };
                 let meta_arc = meta.clone();
                 let handle = match spawn_local_actor(meta, spawn_params, spec, cwd) {
@@ -878,6 +879,7 @@ impl Core {
                     ssh.host_key_policy = HostKeyPolicy::GuiConfirm;
                 }
                 let root_switch = ssh.root_switch.take();
+                let login_commands = std::mem::take(&mut ssh.login_commands);
                 let broker: Arc<dyn PromptBroker> = Arc::new(BrokerImpl {
                     conn: conn.clone(),
                     pending: self.inner.auth_pending.clone(),
@@ -957,6 +959,7 @@ impl Core {
                     ssh_handle: Some(Arc::new(Mutex::new(Some(shell.handle.clone())))),
                     forward_rx: Arc::new(tokio::sync::Mutex::new(Some(forward_rx))),
                     root_switch,
+                    login_commands,
                 };
                 let handle = spawn_actor(meta.clone(), spawn_params, shell);
                 let meta_arc = meta.clone();
@@ -1248,6 +1251,18 @@ impl Core {
             .clamp(1, 1000) as u16;
         let term_type = json_string(&conn, "termType");
 
+        let login_commands = conn
+            .get("loginCommands")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         let auth = data.get("auth").cloned().unwrap_or(Value::Null);
         let raw_methods: Vec<String> = auth
             .get("methods")
@@ -1446,6 +1461,7 @@ impl Core {
             use_agent,
             keepalive_secs: Some(keepalive),
             term_type,
+            login_commands,
             root_switch,
         };
         Ok((

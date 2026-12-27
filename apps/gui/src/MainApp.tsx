@@ -400,6 +400,7 @@ function profileToForm(p: any, settings: Record<string, any>): any {
     connectTimeoutSecs: conn.connectTimeoutSecs || 15,
     serverAliveIntervalSecs: conn.serverAliveIntervalSecs ?? 60,
     termType: conn.termType || "xterm-256color",
+    loginCommands: Array.isArray(conn.loginCommands) ? conn.loginCommands.join("\n") : "",
     methods: methods.includes("agent") || auth.useAgent ? Array.from(new Set([...methods, ...(auth.useAgent ? ["agent"] : [])])) : methods,
     keyId: auth.keyId || undefined,
     certPath: auth.certPath || "",
@@ -679,8 +680,6 @@ export default function MainApp() {
   const themeMode = String(settings["ui.theme_mode"] || "system");
   const isLight = themeMode === "light" || (themeMode === "system" && !systemDark);
   const closePromptRef = useRef(false);
-  const loadedRef = useRef(false);
-  const autoPowershellRef = useRef(false);
   const autoCopyTimersRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
@@ -1702,22 +1701,6 @@ export default function MainApp() {
             }
           }
         }
-        loadedRef.current = true;
-        if (
-          !disposed &&
-          info.mode === "main" &&
-          info.primary !== false &&
-          owned.length === 0 &&
-          !info.attach_session &&
-          !autoPowershellRef.current
-        ) {
-          autoPowershellRef.current = true;
-          const cwd = String(settingsRef.current["local.cwd"] || "").trim();
-          const local = { shell: "powershell", ...(cwd ? { cwd } : {}) };
-          const encoding = String(settingsRef.current["terminal.default_encoding"] || "utf-8");
-          const cp = { local, cols: 120, rows: 30, encoding };
-          await createSession({ ...cp }, { connectParams: cp, title: "PowerShell" });
-        }
       } catch (e) {
         if (!disposed) {
           setDaemonConnected(false);
@@ -1936,6 +1919,10 @@ export default function MainApp() {
         const useAgent = methods.includes("agent");
         methods = methods.filter((m) => m !== "agent");
         if (methods.length === 0 && useAgent) methods = ["publickey"];
+        const loginCommands: string[] = String(v.loginCommands || "")
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0);
         base.connection = {
           host: String(v.host || "").trim(),
           port: Number(v.port || 22),
@@ -1945,6 +1932,7 @@ export default function MainApp() {
           connectTimeoutSecs: Number(v.connectTimeoutSecs || 15),
           serverAliveIntervalSecs: Number(v.serverAliveIntervalSecs ?? 60),
           termType: String(v.termType || "xterm-256color"),
+          ...(loginCommands.length ? { loginCommands } : {}),
         };
         const auth: any = {
           methods,
@@ -4503,6 +4491,16 @@ export default function MainApp() {
                     </Form.Item>
                   </div>
                 )}
+                <Form.Item
+                  name="loginCommands"
+                  label={t("登录后预设命令（可选，每行一条）", "Run commands after login (optional, one per line)")}
+                >
+                  <Input.TextArea
+                    autoSize={{ minRows: 2, maxRows: 4 }}
+                    spellCheck={false}
+                    placeholder={t("空行忽略，例如：\ncd /opt/app\necho ready", "Blank lines ignored, e.g.:\ncd /opt/app\necho ready")}
+                  />
+                </Form.Item>
 
                 <Divider titlePlacement="start" style={{ margin: "4px 0 10px" }}>{t("终端与外观", "Terminal & Appearance")}</Divider>
                 <div className="form-grid-3">
